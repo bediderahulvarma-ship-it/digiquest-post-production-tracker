@@ -48,7 +48,10 @@ const commentController = {
       }
 
       const author = req.user.username;
-      const role = req.user.role.toLowerCase(); // client / admin
+      const role = req.user.role.toLowerCase().includes('client') ? 'client' : 'admin';
+
+      const attachmentName = req.file ? req.file.originalname : null;
+      const attachmentPath = req.file ? req.file.filename : null;
 
       const newComment = await Comment.create({ 
         projectId, 
@@ -57,7 +60,9 @@ const commentController = {
         content,
         parentId: parentId || null,
         category: category || null,
-        isRevisionRequest: isRevisionRequest ? 1 : 0
+        isRevisionRequest: isRevisionRequest ? 1 : 0,
+        attachmentName,
+        attachmentPath
       });
 
       // Business Rule: Client revision request automatically transitions status
@@ -142,6 +147,61 @@ const commentController = {
       }
 
       res.status(201).json(newComment);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  // Mark all comments as read for the counterpart user role in the project
+  markAllRead: async (req, res, next) => {
+    try {
+      const { projectId } = req.params;
+      const role = req.user.role.toLowerCase().includes('client') ? 'client' : 'admin';
+      await Comment.markAllReadByProject(projectId, role);
+      res.status(200).json({ success: true, message: 'All comments marked as read.' });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  // Securely download comment attachment
+  downloadAttachment: async (req, res, next) => {
+    try {
+      const { commentId } = req.params;
+      const comment = await Comment.findById(commentId);
+      if (!comment) {
+        return res.status(404).json({ error: 'Comment not found.' });
+      }
+
+      if (!comment.attachmentPath) {
+        return res.status(400).json({ error: 'This comment does not have an attachment.' });
+      }
+
+      const project = await Project.findById(comment.projectId);
+      if (!project) {
+        return res.status(404).json({ error: 'Project associated with this comment not found.' });
+      }
+
+      // Security check
+      if (req.user.role === 'CLIENT' && project.clientName !== req.user.clientName) {
+        return res.status(403).json({ error: 'Forbidden. Access restricted.' });
+      }
+
+      const path = require('path');
+      const fs = require('fs');
+      const getUploadsDir = () => {
+        const persistentDir = path.join(__dirname, '../persistent-data');
+        return fs.existsSync(persistentDir)
+          ? path.join(persistentDir, 'uploads')
+          : path.join(__dirname, '../uploads');
+      };
+
+      const fullPath = path.join(getUploadsDir(), comment.attachmentPath);
+      if (!fs.existsSync(fullPath)) {
+        return res.status(404).json({ error: 'Physical attachment file not found on disk.' });
+      }
+
+      res.download(fullPath, comment.attachmentName);
     } catch (err) {
       next(err);
     }

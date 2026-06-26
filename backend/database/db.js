@@ -33,6 +33,8 @@ db.serialize(() => {
       password TEXT NOT NULL,
       role TEXT NOT NULL,
       clientName TEXT,
+      designation TEXT,
+      teamRole TEXT,
       createdAt TEXT DEFAULT CURRENT_TIMESTAMP
     )
   `);
@@ -69,19 +71,60 @@ db.serialize(() => {
       approvalRating INTEGER,
       approvalFeedback TEXT,
       approvalTimestamp TEXT,
+      projectUid TEXT UNIQUE,
+      priority TEXT DEFAULT 'Medium',
+      coordinatorId INTEGER,
+      assignedTeam TEXT,
+      estimatedDelivery TEXT,
+      actualDelivery TEXT,
+      revisionCount INTEGER DEFAULT 0,
       createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
       updatedAt TEXT DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (clientName) REFERENCES customers(clientName) ON UPDATE CASCADE
     )
   `);
 
-  // Support schema updates for existing tables
-  db.run("ALTER TABLE projects ADD COLUMN deadline TEXT", (err) => {
-    // Suppress error if column already exists
-  });
-  db.run("ALTER TABLE projects ADD COLUMN milestones TEXT", (err) => {
-    // Suppress error if column already exists
-  });
+  // Phase 2: Create company_registrations table
+  db.run(`
+    CREATE TABLE IF NOT EXISTS company_registrations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      clientName TEXT UNIQUE NOT NULL,
+      email TEXT,
+      phone TEXT,
+      coordinatorUsername TEXT UNIQUE NOT NULL,
+      coordinatorPassword TEXT NOT NULL,
+      status TEXT DEFAULT 'Pending',
+      createdAt TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  // Phase 2: Create workflow_stages table
+  db.run(`
+    CREATE TABLE IF NOT EXISTS workflow_stages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      orderIndex INTEGER NOT NULL,
+      isActive INTEGER DEFAULT 1
+    )
+  `);
+
+  // Phase 2: Create project_stages table
+  db.run(`
+    CREATE TABLE IF NOT EXISTS project_stages (
+      projectId INTEGER NOT NULL,
+      stageId INTEGER NOT NULL,
+      status TEXT DEFAULT 'Pending',
+      completedAt TEXT,
+      completedBy TEXT,
+      PRIMARY KEY (projectId, stageId),
+      FOREIGN KEY (projectId) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (stageId) REFERENCES workflow_stages(id) ON DELETE CASCADE
+    )
+  `);
+
+  // Support schema updates for existing tables (safe ALTER runs)
+  db.run("ALTER TABLE projects ADD COLUMN deadline TEXT", (err) => {});
+  db.run("ALTER TABLE projects ADD COLUMN milestones TEXT", (err) => {});
   db.run("ALTER TABLE projects ADD COLUMN internalNotes TEXT", (err) => {});
   db.run("ALTER TABLE projects ADD COLUMN approverName TEXT", (err) => {});
   db.run("ALTER TABLE projects ADD COLUMN approverDesignation TEXT", (err) => {});
@@ -89,6 +132,23 @@ db.serialize(() => {
   db.run("ALTER TABLE projects ADD COLUMN approvalRating INTEGER", (err) => {});
   db.run("ALTER TABLE projects ADD COLUMN approvalFeedback TEXT", (err) => {});
   db.run("ALTER TABLE projects ADD COLUMN approvalTimestamp TEXT", (err) => {});
+  
+  // Phase 2 alters for projects
+  db.run("ALTER TABLE projects ADD COLUMN projectUid TEXT", (err) => {});
+  db.run("ALTER TABLE projects ADD COLUMN priority TEXT DEFAULT 'Medium'", (err) => {});
+  db.run("ALTER TABLE projects ADD COLUMN coordinatorId INTEGER", (err) => {});
+  db.run("ALTER TABLE projects ADD COLUMN assignedTeam TEXT", (err) => {});
+  db.run("ALTER TABLE projects ADD COLUMN estimatedDelivery TEXT", (err) => {});
+  db.run("ALTER TABLE projects ADD COLUMN actualDelivery TEXT", (err) => {});
+  db.run("ALTER TABLE projects ADD COLUMN revisionCount INTEGER DEFAULT 0", (err) => {});
+
+  // Phase 2 alters for users
+  db.run("ALTER TABLE users ADD COLUMN designation TEXT", (err) => {});
+  db.run("ALTER TABLE users ADD COLUMN teamRole TEXT", (err) => {});
+
+  // Phase 2 alters for deliverables
+  db.run("ALTER TABLE deliverables ADD COLUMN type TEXT DEFAULT 'Preview'", (err) => {});
+  db.run("ALTER TABLE deliverables ADD COLUMN status TEXT DEFAULT 'Active'", (err) => {});
 
   // 3. Create auditLogs table
   db.run(`
@@ -146,6 +206,8 @@ db.serialize(() => {
       versionNumber INTEGER NOT NULL,
       uploadedBy TEXT NOT NULL,
       uploadDate TEXT DEFAULT CURRENT_TIMESTAMP,
+      type TEXT DEFAULT 'Preview',
+      status TEXT DEFAULT 'Active',
       FOREIGN KEY (projectId) REFERENCES projects(id) ON DELETE CASCADE
     )
   `);
@@ -169,6 +231,8 @@ db.serialize(() => {
       console.error('Error checking users count:', err);
       return;
     }
+    
+    // Seed default users if table is empty
     if (row.count === 0) {
       console.log('Seeding default users...');
       const adminHash = bcrypt.hashSync('admin123', 10);
@@ -179,11 +243,46 @@ db.serialize(() => {
 
       const insertUser = db.prepare('INSERT INTO users (username, password, role, clientName) VALUES (?, ?, ?, ?)');
       insertUser.run('admin', adminHash, 'ADMIN', null);
-      insertUser.run('netflix', netflixHash, 'CLIENT', 'Netflix India');
-      insertUser.run('warner', warnerHash, 'CLIENT', 'Warner Bros. Discovery');
-      insertUser.run('disney', disneyHash, 'CLIENT', 'Disney+ Hotstar');
-      insertUser.run('digiquest', digiquestHash, 'CLIENT', 'DigiQuest Promo');
+      insertUser.run('netflix', netflixHash, 'CLIENT_COORDINATOR', 'Netflix India');
+      insertUser.run('warner', warnerHash, 'CLIENT_COORDINATOR', 'Warner Bros. Discovery');
+      insertUser.run('disney', disneyHash, 'CLIENT_COORDINATOR', 'Disney+ Hotstar');
+      insertUser.run('digiquest', digiquestHash, 'CLIENT_COORDINATOR', 'DigiQuest Promo');
       insertUser.finalize();
+    }
+
+    // Always seed superadmin if missing
+    db.get("SELECT COUNT(*) as count FROM users WHERE username = 'superadmin'", (errSuper, rowSuper) => {
+      if (!errSuper && rowSuper.count === 0) {
+        console.log('Seeding superadmin user...');
+        const superHash = bcrypt.hashSync('superadmin123', 10);
+        db.run("INSERT INTO users (username, password, role, clientName) VALUES ('superadmin', ?, 'SUPER_ADMIN', NULL)", [superHash]);
+      }
+    });
+  });
+
+  // Phase 2: Seed default workflow stages
+  db.get('SELECT COUNT(*) as count FROM workflow_stages', (err, row) => {
+    if (!err && row.count === 0) {
+      console.log('Seeding default workflow stages...');
+      const defaultStages = [
+        'Project Created',
+        'Media Uploaded',
+        'Editing',
+        'Colour Grading',
+        'Audio Mix',
+        'Subtitle',
+        'Format Conversion',
+        'Internal QA',
+        'Ready For Review',
+        'Client Review',
+        'Approved',
+        'Archived'
+      ];
+      const stmt = db.prepare('INSERT INTO workflow_stages (name, orderIndex) VALUES (?, ?)');
+      defaultStages.forEach((stage, index) => {
+        stmt.run(stage, index + 1);
+      });
+      stmt.finalize();
     }
   });
 

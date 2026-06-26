@@ -44,6 +44,35 @@ const Customer = {
         }
       );
     });
+  },
+
+  update: (id, customerData) => {
+    const { clientName, email, phone } = customerData;
+    return new Promise((resolve, reject) => {
+      db.run(
+        'UPDATE customers SET clientName = ?, email = ?, phone = ? WHERE id = ?',
+        [clientName, email || null, phone || null, id],
+        function(err) {
+          if (err) {
+            reject(err);
+          } else {
+            resolve(this.changes);
+          }
+        }
+      );
+    });
+  },
+
+  delete: (id) => {
+    return new Promise((resolve, reject) => {
+      db.run('DELETE FROM customers WHERE id = ?', [id], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(this.changes);
+        }
+      });
+    });
   }
 };
 

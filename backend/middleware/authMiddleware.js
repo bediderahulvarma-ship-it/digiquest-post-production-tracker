@@ -33,7 +33,36 @@ const authorize = (roles = []) => {
   }
 
   return (req, res, next) => {
-    if (!req.user || (roles.length && !roles.includes(req.user.role))) {
+    if (!req.user) {
+      return res.status(403).json({ error: 'Forbidden. You do not have permissions for this action.' });
+    }
+
+    const userRole = req.user.role;
+    let allowedRoles = [...roles];
+
+    // Role inheritance hierarchy
+    if (allowedRoles.includes('ADMIN') || allowedRoles.includes('TEAM_MEMBER')) {
+      if (!allowedRoles.includes('SUPER_ADMIN')) {
+        allowedRoles.push('SUPER_ADMIN');
+      }
+    }
+    if (allowedRoles.includes('TEAM_MEMBER')) {
+      if (!allowedRoles.includes('ADMIN')) {
+        allowedRoles.push('ADMIN');
+      }
+    }
+    if (allowedRoles.includes('CLIENT_REVIEWER')) {
+      if (!allowedRoles.includes('CLIENT_COORDINATOR')) {
+        allowedRoles.push('CLIENT_COORDINATOR');
+      }
+    }
+
+    // Direct mapping client legacy compatibility
+    if (allowedRoles.includes('CLIENT') && (userRole === 'CLIENT_COORDINATOR' || userRole === 'CLIENT_REVIEWER')) {
+      allowedRoles.push('CLIENT_COORDINATOR', 'CLIENT_REVIEWER');
+    }
+
+    if (allowedRoles.length && !allowedRoles.includes(userRole)) {
       return res.status(403).json({ error: 'Forbidden. You do not have permissions for this action.' });
     }
     next();

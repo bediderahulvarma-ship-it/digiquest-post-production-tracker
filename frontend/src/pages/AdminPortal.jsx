@@ -8,8 +8,11 @@ import { StatusDistributionChart, MonthlyTrendsChart } from '../components/Repor
 import { 
   Search, Plus, Filter, LayoutGrid, BarChart3, AlertCircle, RefreshCw, X, 
   Film, Clock, CheckCircle2, ShieldCheck, Users, ClipboardList, LogOut, 
-  FileDown, FileSpreadsheet, Activity
+  FileDown, FileSpreadsheet, Activity, Settings, UserCheck
 } from 'lucide-react';
+import UserManagement from './UserManagement';
+import WorkflowConfig from './WorkflowConfig';
+import RegistrationRequests from './RegistrationRequests';
 
 const AnimatedCounter = ({ value }) => {
   const [count, setCount] = useState(0);
@@ -84,17 +87,20 @@ const SkeletonCard = () => (
 
 const AdminPortal = () => {
   const navigate = useNavigate();
+  const [userRole, setUserRole] = useState(localStorage.getItem('role') || 'admin');
+  const [adminsList, setAdminsList] = useState([]);
+  const [teamList, setTeamList] = useState([]);
 
   // Enforce route protection
   useEffect(() => {
     const token = localStorage.getItem('token');
     const role = localStorage.getItem('role');
-    if (!token || role !== 'admin') {
+    if (!token || !['super_admin', 'admin', 'team_member'].includes(role)) {
       navigate('/');
     }
   }, [navigate]);
 
-  const [activeTab, setActiveTab] = useState('pipeline'); // pipeline, client-directory, audit-logs, activity-feed, analytics-hub
+  const [activeTab, setActiveTab] = useState('pipeline'); // pipeline, client-directory, audit-logs, activity-feed, analytics-hub, user-management, workflow-settings, registration-requests
   const [activityFeed, setActivityFeed] = useState([]);
   const [feedLoading, setFeedLoading] = useState(false);
   const [projects, setProjects] = useState([]);
@@ -135,9 +141,38 @@ const AdminPortal = () => {
 
   // Project Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [newProject, setNewProject] = useState({ projectName: '', clientName: '', notes: '', deadline: '' });
+  const [newProject, setNewProject] = useState({ 
+    projectName: '', 
+    clientName: '', 
+    notes: '', 
+    deadline: '',
+    priority: 'Medium',
+    coordinatorId: '',
+    assignedTeam: [],
+    estimatedDelivery: ''
+  });
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Load admins and team specialty lists
+  const loadUsersList = useCallback(async () => {
+    try {
+      const allUsers = await api.getUsers();
+      setAdminsList(allUsers.filter(u => u.role === 'ADMIN' || u.role === 'SUPER_ADMIN'));
+      setTeamList(allUsers.filter(u => u.role === 'TEAM_MEMBER'));
+    } catch (err) {
+      console.error('Failed to load users list:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    const role = localStorage.getItem('role');
+    if (token && ['super_admin', 'admin'].includes(role)) {
+      loadUsersList();
+      loadClients();
+    }
+  }, [loadUsersList, loadClients]);
 
   const userName = localStorage.getItem('userName') || 'Lead Producer';
 
@@ -293,10 +328,23 @@ const AdminPortal = () => {
         newProject.projectName.trim(),
         newProject.clientName.trim(),
         newProject.notes.trim(),
-        newProject.deadline
+        newProject.deadline,
+        newProject.priority,
+        newProject.coordinatorId ? parseInt(newProject.coordinatorId, 10) : null,
+        JSON.stringify(newProject.assignedTeam),
+        newProject.estimatedDelivery
       );
       setIsModalOpen(false);
-      setNewProject({ projectName: '', clientName: '', notes: '', deadline: '' });
+      setNewProject({ 
+        projectName: '', 
+        clientName: '', 
+        notes: '', 
+        deadline: '',
+        priority: 'Medium',
+        coordinatorId: '',
+        assignedTeam: [],
+        estimatedDelivery: ''
+      });
       fetchDashboardData();
     } catch (err) {
       setFormError(err.message || 'Failed to create project.');
@@ -409,24 +457,57 @@ const AdminPortal = () => {
                 <span>Delivery Pipeline</span>
               </button>
             </li>
-            <li>
-              <button 
-                onClick={() => setActiveTab('client-directory')}
-                className={`nav-button ${activeTab === 'client-directory' ? 'active' : ''}`}
-              >
-                <Users className="nav-icon" />
-                <span>Client Directory</span>
-              </button>
-            </li>
-            <li>
-              <button 
-                onClick={() => setActiveTab('audit-logs')}
-                className={`nav-button ${activeTab === 'audit-logs' ? 'active' : ''}`}
-              >
-                <Clock className="nav-icon" />
-                <span>Global Audit Logs</span>
-              </button>
-            </li>
+            
+            {(userRole === 'super_admin' || userRole === 'admin') && (
+              <>
+                <li>
+                  <button 
+                    onClick={() => setActiveTab('client-directory')}
+                    className={`nav-button ${activeTab === 'client-directory' ? 'active' : ''}`}
+                  >
+                    <Users className="nav-icon" />
+                    <span>Client Directory</span>
+                  </button>
+                </li>
+                <li>
+                  <button 
+                    onClick={() => setActiveTab('user-management')}
+                    className={`nav-button ${activeTab === 'user-management' ? 'active' : ''}`}
+                  >
+                    <Users className="nav-icon" style={{ color: 'var(--primary)' }} />
+                    <span>User Management</span>
+                  </button>
+                </li>
+                <li>
+                  <button 
+                    onClick={() => setActiveTab('workflow-settings')}
+                    className={`nav-button ${activeTab === 'workflow-settings' ? 'active' : ''}`}
+                  >
+                    <Settings className="nav-icon" />
+                    <span>Workflow Settings</span>
+                  </button>
+                </li>
+                <li>
+                  <button 
+                    onClick={() => setActiveTab('registration-requests')}
+                    className={`nav-button ${activeTab === 'registration-requests' ? 'active' : ''}`}
+                  >
+                    <UserCheck className="nav-icon" />
+                    <span>Registration Requests</span>
+                  </button>
+                </li>
+                <li>
+                  <button 
+                    onClick={() => setActiveTab('audit-logs')}
+                    className={`nav-button ${activeTab === 'audit-logs' ? 'active' : ''}`}
+                  >
+                    <Clock className="nav-icon" />
+                    <span>Global Audit Logs</span>
+                  </button>
+                </li>
+              </>
+            )}
+
             <li>
               <button 
                 onClick={() => setActiveTab('activity-feed')}
@@ -436,15 +517,18 @@ const AdminPortal = () => {
                 <span>Activity Feed</span>
               </button>
             </li>
-            <li>
-              <button 
-                onClick={() => setActiveTab('analytics-hub')}
-                className={`nav-button ${activeTab === 'analytics-hub' ? 'active' : ''}`}
-              >
-                <BarChart3 className="nav-icon" />
-                <span>Analytics & Exports</span>
-              </button>
-            </li>
+
+            {(userRole === 'super_admin' || userRole === 'admin') && (
+              <li>
+                <button 
+                  onClick={() => setActiveTab('analytics-hub')}
+                  className={`nav-button ${activeTab === 'analytics-hub' ? 'active' : ''}`}
+                >
+                  <BarChart3 className="nav-icon" />
+                  <span>Analytics & Exports</span>
+                </button>
+              </li>
+            )}
           </ul>
         </nav>
 
@@ -1014,7 +1098,7 @@ const AdminPortal = () => {
           {activeTab === 'activity-feed' && (
             <div className="activity-feed-tab animate-fade-in">
               <div className="card premium-glass-card">
-                <div className="card-header-with-icon" style={{ justifyContent: 'space-between' }}>
+                <div className="card-header-with-icon" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <Activity className="header-icon" />
                     <h2>Unified Activity Feed</h2>
@@ -1109,13 +1193,28 @@ const AdminPortal = () => {
             </div>
           )}
 
+          {/* ================= VIEW 6: USER MANAGEMENT ================= */}
+          {activeTab === 'user-management' && (userRole === 'super_admin' || userRole === 'admin') && (
+            <UserManagement />
+          )}
+
+          {/* ================= VIEW 7: WORKFLOW SETTINGS ================= */}
+          {activeTab === 'workflow-settings' && (userRole === 'super_admin' || userRole === 'admin') && (
+            <WorkflowConfig />
+          )}
+
+          {/* ================= VIEW 8: REGISTRATION REQUESTS ================= */}
+          {activeTab === 'registration-requests' && (userRole === 'super_admin' || userRole === 'admin') && (
+            <RegistrationRequests />
+          )}
+
         </main>
       </div>
 
       {/* CREATE PROJECT MODAL */}
       {isModalOpen && (
         <div className="modal-backdrop">
-          <div className="modal-content glass-panel-glow">
+          <div className="modal-content glass-panel-glow" style={{ maxHeight: '85vh', overflowY: 'auto' }}>
             <div className="modal-header">
               <h2>Create Deliverable Track</h2>
               <button className="btn-close" onClick={() => setIsModalOpen(false)}>
@@ -1132,40 +1231,130 @@ const AdminPortal = () => {
                   </div>
                 )}
 
-                <div className="form-group">
-                  <label htmlFor="projectName">Project Title *</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Avengers Promo 2026"
-                    value={newProject.projectName}
-                    onChange={(e) => setNewProject({ ...newProject, projectName: e.target.value })}
-                    required
-                  />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  <div className="form-group">
+                    <label htmlFor="projectName">Project Title *</label>
+                    <input
+                      type="text"
+                      id="projectName"
+                      placeholder="e.g. Avengers Promo 2026"
+                      value={newProject.projectName}
+                      onChange={(e) => setNewProject({ ...newProject, projectName: e.target.value })}
+                      required
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="clientName">Client Studio / Distributor *</label>
+                    <select
+                      id="clientName"
+                      value={newProject.clientName}
+                      onChange={(e) => setNewProject({ ...newProject, clientName: e.target.value })}
+                      required
+                    >
+                      <option value="">-- Select Client Studio --</option>
+                      {clients.map(c => (
+                        <option key={c.id} value={c.clientName}>{c.clientName}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  <div className="form-group">
+                    <label htmlFor="priority">Priority Level</label>
+                    <select
+                      id="priority"
+                      value={newProject.priority}
+                      onChange={(e) => setNewProject({ ...newProject, priority: e.target.value })}
+                    >
+                      <option value="Low">Low</option>
+                      <option value="Medium">Medium</option>
+                      <option value="High">High</option>
+                      <option value="Critical">Critical</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="coordinatorId">Lead Coordinator</label>
+                    <select
+                      id="coordinatorId"
+                      value={newProject.coordinatorId}
+                      onChange={(e) => setNewProject({ ...newProject, coordinatorId: e.target.value })}
+                    >
+                      <option value="">-- Unassigned --</option>
+                      {adminsList.map(a => (
+                        <option key={a.id} value={a.id}>{a.username} ({a.designation || 'Coordinator'})</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  <div className="form-group">
+                    <label htmlFor="estimatedDelivery">Estimated Internal Delivery</label>
+                    <input
+                      type="date"
+                      id="estimatedDelivery"
+                      value={newProject.estimatedDelivery}
+                      onChange={(e) => setNewProject({ ...newProject, estimatedDelivery: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="deadline">Contractual Distributor SLA Deadline</label>
+                    <input
+                      type="date"
+                      id="deadline"
+                      value={newProject.deadline}
+                      onChange={(e) => setNewProject({ ...newProject, deadline: e.target.value })}
+                    />
+                  </div>
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="clientName">Client Studio / Distributor *</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Disney India"
-                    value={newProject.clientName}
-                    onChange={(e) => setNewProject({ ...newProject, clientName: e.target.value })}
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="deadline">Target Delivery Deadline</label>
-                  <input
-                    type="date"
-                    value={newProject.deadline}
-                    onChange={(e) => setNewProject({ ...newProject, deadline: e.target.value })}
-                  />
+                  <label>Assign Team Specialty Members</label>
+                  <div style={{ 
+                    display: 'grid', 
+                    gridTemplateColumns: '1fr 1fr', 
+                    gap: '8px', 
+                    background: 'rgba(5, 7, 15, 0.45)', 
+                    border: '1px solid var(--border-color)', 
+                    borderRadius: '6px', 
+                    padding: '12px', 
+                    maxHeight: '120px', 
+                    overflowY: 'auto' 
+                  }}>
+                    {teamList.map((tm) => (
+                      <label key={tm.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', margin: 0, color: '#f8fafc' }}>
+                        <input 
+                          type="checkbox" 
+                          checked={newProject.assignedTeam.includes(tm.username)} 
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setNewProject(prev => {
+                              const team = checked 
+                                ? [...prev.assignedTeam, tm.username]
+                                : prev.assignedTeam.filter(name => name !== tm.username);
+                              return { ...prev, assignedTeam: team };
+                            });
+                          }}
+                        />
+                        <span>{tm.username} ({tm.teamRole || 'Editor'})</span>
+                      </label>
+                    ))}
+                    {teamList.length === 0 && (
+                      <span style={{ gridColumn: 'span 2', fontSize: '12.5px', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+                        No team specialty members registered.
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="form-group">
                   <label htmlFor="notes">Notes & Delivery Specifications</label>
                   <textarea
+                    id="notes"
                     rows="3"
                     placeholder="Specify target aspect ratios, audio levels, subtitle file formats, etc."
                     value={newProject.notes}

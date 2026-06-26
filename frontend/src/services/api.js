@@ -81,10 +81,10 @@ const api = {
     return apiRequest(`/projects/${id}`);
   },
 
-  createProject: async (projectName, clientName, notes = '', deadline = '') => {
+  createProject: async (projectName, clientName, notes = '', deadline = '', priority = 'Medium', coordinatorId = null, assignedTeam = null, estimatedDelivery = '') => {
     return apiRequest('/projects', {
       method: 'POST',
-      body: JSON.stringify({ projectName, clientName, notes, deadline })
+      body: JSON.stringify({ projectName, clientName, notes, deadline, priority, coordinatorId, assignedTeam, estimatedDelivery })
     });
   },
 
@@ -244,6 +244,116 @@ const api = {
 
   deleteNotification: async (id) => {
     return apiRequest(`/notifications/${id}`, {
+      method: 'DELETE'
+    });
+  },
+
+  // --- Phase 2: User management API ---
+  getUsers: async (role = '', clientName = '') => {
+    let queryParams = [];
+    if (role) queryParams.push(`role=${role}`);
+    if (clientName) queryParams.push(`clientName=${clientName}`);
+    const qs = queryParams.length > 0 ? `?${queryParams.join('&')}` : '';
+    return apiRequest(`/users${qs}`);
+  },
+
+  createUser: async (userData) => {
+    return apiRequest('/users', {
+      method: 'POST',
+      body: JSON.stringify(userData)
+    });
+  },
+
+  deleteUser: async (id) => {
+    return apiRequest(`/users/${id}`, {
+      method: 'DELETE'
+    });
+  },
+
+  // --- Phase 2: Company Directory API ---
+  updateCustomer: async (id, customerData) => {
+    return apiRequest(`/customers/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(customerData)
+    });
+  },
+
+  deleteCustomer: async (id) => {
+    return apiRequest(`/customers/${id}`, {
+      method: 'DELETE'
+    });
+  },
+
+  // --- Phase 2: Company Registration API ---
+  registerCompany: async (clientName, email, phone, username, password) => {
+    return apiRequest('/registrations/register', {
+      method: 'POST',
+      body: JSON.stringify({ clientName, email, phone, username, password })
+    });
+  },
+
+  getRegistrations: async () => {
+    return apiRequest('/registrations');
+  },
+
+  approveRegistration: async (id) => {
+    return apiRequest(`/registrations/${id}/approve`, {
+      method: 'POST'
+    });
+  },
+
+  rejectRegistration: async (id) => {
+    return apiRequest(`/registrations/${id}/reject`, {
+      method: 'POST'
+    });
+  },
+
+  // --- Phase 2: Workflow Configs API ---
+  getStages: async () => {
+    return apiRequest('/workflows/stages');
+  },
+
+  createStage: async (name) => {
+    return apiRequest('/workflows/stages', {
+      method: 'POST',
+      body: JSON.stringify({ name })
+    });
+  },
+
+  renameStage: async (id, name) => {
+    return apiRequest(`/workflows/stages/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name })
+    });
+  },
+
+  deleteStage: async (id) => {
+    return apiRequest(`/workflows/stages/${id}`, {
+      method: 'DELETE'
+    });
+  },
+
+  reorderStages: async (stages) => {
+    return apiRequest('/workflows/stages/reorder', {
+      method: 'POST',
+      body: JSON.stringify({ stages })
+    });
+  },
+
+  getProjectStagesProgress: async (projectId) => {
+    return apiRequest(`/workflows/projects/${projectId}/progress`);
+  },
+
+  updateProjectStageProgress: async (projectId, stageId, status) => {
+    return apiRequest(`/workflows/projects/${projectId}/progress`, {
+      method: 'POST',
+      body: JSON.stringify({ stageId, status })
+    });
+  },
+
+  // --- Phase 2: Deliverables soft deletion API ---
+  deleteDeliverable: async (projectId, deliverableId) => {
+    return apiRequest(`/projects/${projectId}/deliverables/${deliverableId}`, {
       method: 'DELETE'
     });
   }

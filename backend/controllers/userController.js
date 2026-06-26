@@ -100,6 +100,91 @@ const userController = {
     } catch (err) {
       next(err);
     }
+  },
+
+  // Get all users (Admin/Super Admin only)
+  getUsers: async (req, res, next) => {
+    try {
+      const { role, clientName } = req.query;
+      const filters = {};
+      if (role) filters.role = role;
+      if (clientName) filters.clientName = clientName;
+
+      const list = await User.findAll(filters);
+      res.status(200).json(list);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  // Create a new user (with dynamic validation)
+  createUser: async (req, res, next) => {
+    try {
+      const { username, password, role, clientName, designation, teamRole } = req.body;
+
+      if (!username || !password || !role) {
+        return res.status(400).json({ error: 'Username, password, and role are required.' });
+      }
+
+      // Enforce role creation permissions
+      if (req.user.role === 'ADMIN') {
+        if (role === 'SUPER_ADMIN' || role === 'ADMIN') {
+          return res.status(403).json({ error: 'Access denied: Coordinators cannot create Administrator accounts.' });
+        }
+      }
+
+      // Check if user already exists
+      const existingUser = await User.findByUsername(username.trim());
+      if (existingUser) {
+        return res.status(400).json({ error: 'Username already exists.' });
+      }
+
+      const hashedPassword = bcrypt.hashSync(password.trim(), 10);
+      const newUser = await User.create({
+        username: username.trim(),
+        password: hashedPassword,
+        role: role.trim(),
+        clientName: clientName ? clientName.trim() : null,
+        designation: designation ? designation.trim() : null,
+        teamRole: teamRole ? teamRole.trim() : null
+      });
+
+      res.status(201).json({
+        message: 'User created successfully.',
+        user: newUser
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  // Delete user (with authorization check)
+  deleteUser: async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      
+      const targetUser = await User.findById(id);
+      if (!targetUser) {
+        return res.status(404).json({ error: 'User not found.' });
+      }
+
+      // Cannot delete self
+      if (req.user.id === parseInt(id, 10)) {
+        return res.status(400).json({ error: 'Access denied: You cannot delete your own account.' });
+      }
+
+      // Enforce permissions
+      if (req.user.role === 'ADMIN') {
+        if (targetUser.role === 'SUPER_ADMIN' || targetUser.role === 'ADMIN') {
+          return res.status(403).json({ error: 'Access denied: Coordinators cannot delete Administrator accounts.' });
+        }
+      }
+
+      await User.delete(id);
+      res.status(200).json({ message: 'User deleted successfully.' });
+    } catch (err) {
+      next(err);
+    }
   }
 };
 

@@ -105,7 +105,7 @@ const Project = {
 
   // Create a new project
   create: (projectData) => {
-    const { projectName, clientName, notes, deadline } = projectData;
+    const { projectName, clientName, notes, deadline, priority, coordinatorId, assignedTeam, estimatedDelivery } = projectData;
     const initialStatus = 'Pending';
     const initialMilestones = JSON.stringify([
       { id: 1, title: 'Colour Grading Completed', status: 'Pending', date: '' },
@@ -114,17 +114,33 @@ const Project = {
       { id: 4, title: 'Master Formats Exported', status: 'Pending', date: '' },
       { id: 5, title: 'Distributor Sign-off Received', status: 'Pending', date: '' }
     ]);
+    const year = new Date().getFullYear();
+
     return new Promise((resolve, reject) => {
-      db.run(
-        `INSERT INTO projects (projectName, clientName, colourGrading, audioMix, subtitle, formatConversion, clientSignoff, status, notes, deadline, milestones, createdAt, updatedAt)
-         VALUES (?, ?, 0, 0, 0, 0, 0, ?, ?, ?, ?, datetime('now', 'localtime'), datetime('now', 'localtime'))`,
-        [projectName, clientName, initialStatus, notes || null, deadline || null, initialMilestones],
-        function(err) {
-          if (err) {
-            reject(err);
-          } else {
-            resolve(this.lastID);
-          }
+      // Find count of projects in current year to generate UID
+      db.get(
+        'SELECT COUNT(*) as count FROM projects WHERE strftime("%Y", createdAt) = ? OR strftime("%Y", datetime("now")) = ?',
+        [String(year), String(year)],
+        (errCount, rowCount) => {
+          const nextNum = (rowCount ? rowCount.count : 0) + 1;
+          const padNum = String(nextNum).padStart(3, '0');
+          const projectUid = `DQ-${year}-${padNum}`;
+
+          db.run(
+            `INSERT INTO projects (projectName, clientName, colourGrading, audioMix, subtitle, formatConversion, clientSignoff, status, notes, deadline, milestones, projectUid, priority, coordinatorId, assignedTeam, estimatedDelivery, createdAt, updatedAt)
+             VALUES (?, ?, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'), datetime('now', 'localtime'))`,
+            [
+              projectName, clientName, initialStatus, notes || null, deadline || null, initialMilestones,
+              projectUid, priority || 'Medium', coordinatorId || null, assignedTeam ? JSON.stringify(assignedTeam) : null, estimatedDelivery || deadline || null
+            ],
+            function(err) {
+              if (err) {
+                reject(err);
+              } else {
+                resolve(this.lastID);
+              }
+            }
+          );
         }
       );
     });
@@ -149,7 +165,13 @@ const Project = {
       approvalSignature,
       approvalRating,
       approvalFeedback,
-      approvalTimestamp
+      approvalTimestamp,
+      priority,
+      coordinatorId,
+      assignedTeam,
+      estimatedDelivery,
+      actualDelivery,
+      revisionCount
     } = projectData;
 
     // Standardize values as 0 or 1
@@ -176,6 +198,13 @@ const Project = {
         const fApprovalFeedback = approvalFeedback !== undefined ? approvalFeedback : row.approvalFeedback;
         const fApprovalTimestamp = approvalTimestamp !== undefined ? approvalTimestamp : row.approvalTimestamp;
 
+        const fPriority = priority !== undefined ? priority : row.priority;
+        const fCoordinatorId = coordinatorId !== undefined ? coordinatorId : row.coordinatorId;
+        const fAssignedTeam = assignedTeam !== undefined ? (typeof assignedTeam === 'object' ? JSON.stringify(assignedTeam) : assignedTeam) : row.assignedTeam;
+        const fEstimatedDelivery = estimatedDelivery !== undefined ? estimatedDelivery : row.estimatedDelivery;
+        const fActualDelivery = actualDelivery !== undefined ? actualDelivery : row.actualDelivery;
+        const fRevisionCount = revisionCount !== undefined ? revisionCount : row.revisionCount;
+
         db.run(
           `UPDATE projects 
            SET projectName = ?, 
@@ -196,11 +225,18 @@ const Project = {
                approvalRating = ?,
                approvalFeedback = ?,
                approvalTimestamp = ?,
+               priority = ?,
+               coordinatorId = ?,
+               assignedTeam = ?,
+               estimatedDelivery = ?,
+               actualDelivery = ?,
+               revisionCount = ?,
                updatedAt = datetime('now', 'localtime')
            WHERE id = ?`,
           [
             projectName, clientName, cg, am, sub, fc, so, finalStatus, notes || null, deadline || null, updatedMilestones,
             fInternalNotes, fApproverName, fApproverDesignation, fApprovalSignature, fApprovalRating, fApprovalFeedback, fApprovalTimestamp,
+            fPriority, fCoordinatorId, fAssignedTeam, fEstimatedDelivery, fActualDelivery, fRevisionCount,
             id
           ],
           function(err) {

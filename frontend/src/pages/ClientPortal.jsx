@@ -72,7 +72,8 @@ const ClientPortal = () => {
   useEffect(() => {
     const token = localStorage.getItem('token');
     const role = localStorage.getItem('role');
-    if (!token || role !== 'client' || !clientName) {
+    const isClientRole = ['client_coordinator', 'client_reviewer', 'client'].includes(role);
+    if (!token || !isClientRole || !clientName) {
       navigate('/');
     }
   }, [clientName, navigate]);

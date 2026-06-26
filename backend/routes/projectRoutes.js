@@ -45,12 +45,13 @@ router.patch('/:id/status', authMiddleware, authorize('ADMIN'), validateProjectP
 router.delete('/:id', authMiddleware, authorize('ADMIN'), projectController.deleteProject);
 
 // Client review actions
-router.post('/:id/approve', authMiddleware, authorize('CLIENT'), projectController.approveProject);
-router.post('/:id/reject', authMiddleware, authorize('CLIENT'), projectController.rejectProject);
+router.post('/:id/approve', authMiddleware, authorize(['CLIENT', 'CLIENT_COORDINATOR']), projectController.approveProject);
+router.post('/:id/reject', authMiddleware, authorize(['CLIENT', 'CLIENT_COORDINATOR', 'CLIENT_REVIEWER']), projectController.rejectProject);
 
 // Deliverables routes
 router.get('/:id/deliverables', authMiddleware, projectController.getDeliverables);
 router.post('/:id/deliverables', authMiddleware, authorize('ADMIN'), upload.single('file'), projectController.uploadDeliverable);
+router.delete('/:id/deliverables/:deliverableId', authMiddleware, authorize('ADMIN'), projectController.deleteDeliverable);
 router.get('/:id/deliverables/:deliverableId/download', authMiddleware, projectController.downloadDeliverable);
 router.get('/:id/deliverables/download-all', authMiddleware, projectController.downloadAllDeliverables);
 

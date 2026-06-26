@@ -4,9 +4,15 @@ const AuditLog = require('../models/auditLogModel');
 const Notification = require('../models/notificationModel');
 const Deliverable = require('../models/deliverableModel');
 const Review = require('../models/reviewModel');
+const Workflow = require('../models/workflowModel');
 const path = require('path');
 const fs = require('fs');
 const archiver = require('archiver');
+
+// Helper to identify client roles
+const isClientRole = (role) => {
+  return role === 'CLIENT' || role === 'CLIENT_COORDINATOR' || role === 'CLIENT_REVIEWER';
+};
 
 // Status workflow transition validation
 const isValidTransition = (current, next) => {
@@ -35,14 +41,27 @@ const projectController = {
       let { clientName } = req.query;
 
       // Security check: Clients can only see their assigned projects
-      if (req.user.role === 'CLIENT') {
+      if (isClientRole(req.user.role)) {
         clientName = req.user.clientName;
       }
 
-      const projects = await Project.findAll({ search, status, clientName });
+      let projects = await Project.findAll({ search, status, clientName });
       
+      // Scoping for Team Members: Only see projects they are assigned to
+      if (req.user.role === 'TEAM_MEMBER') {
+        projects = projects.filter(p => {
+          if (!p.assignedTeam) return false;
+          try {
+            const team = JSON.parse(p.assignedTeam);
+            return team.includes(req.user.username);
+          } catch {
+            return p.assignedTeam.includes(req.user.username);
+          }
+        });
+      }
+
       // Strict role separation: Clients should never receive internal team notes
-      if (req.user.role === 'CLIENT') {
+      if (isClientRole(req.user.role)) {
         projects.forEach(p => {
           delete p.internalNotes;
         });
@@ -54,7 +73,7 @@ const projectController = {
     }
   },
 
-  // Get project by ID along with its audit logs and reviews history
+  // Get project by ID along with its audit logs, reviews history, and dynamic stages progress
   getProjectById: async (req, res, next) => {
     try {
       const { id } = req.params;
@@ -65,37 +84,56 @@ const projectController = {
       }
 
       // Security check: Clients can only access their own projects
-      if (req.user.role === 'CLIENT' && project.clientName !== req.user.clientName) {
+      if (isClientRole(req.user.role) && project.clientName !== req.user.clientName) {
         return res.status(403).json({ error: 'Forbidden. You do not have access to this project.' });
       }
 
+      // Security check: Team Members can only access assigned projects
+      if (req.user.role === 'TEAM_MEMBER') {
+        let isTeamAssigned = false;
+        if (project.assignedTeam) {
+          try {
+            const team = JSON.parse(project.assignedTeam);
+            isTeamAssigned = team.includes(req.user.username);
+          } catch {
+            isTeamAssigned = project.assignedTeam.includes(req.user.username);
+          }
+        }
+        if (!isTeamAssigned) {
+          return res.status(403).json({ error: 'Forbidden. You are not assigned to this project.' });
+        }
+      }
+
       // Strict role separation: Clients should never receive internal notes
-      if (req.user.role === 'CLIENT') {
+      if (isClientRole(req.user.role)) {
         delete project.internalNotes;
       }
 
-      const [auditLogs, reviews] = await Promise.all([
+      const [auditLogs, reviews, stagesProgress] = await Promise.all([
         AuditLog.findByProjectId(id),
-        Review.findByProjectId(id)
+        Review.findByProjectId(id),
+        Workflow.getProjectStages(id)
       ]);
 
       res.status(200).json({
         project,
         auditLogs,
-        reviews
+        reviews,
+        stagesProgress
       });
     } catch (err) {
       next(err);
     }
   },
 
-  // Create a new project (Admin only)
+  // Create a new project (Admin/Super Admin only)
   createProject: async (req, res, next) => {
     try {
-      const { projectName, clientName, notes, deadline } = req.body;
+      const { projectName, clientName, notes, deadline, priority, coordinatorId, assignedTeam, estimatedDelivery } = req.body;
       const trimmedClient = clientName ? clientName.trim() : '';
 
-      if (req.user.role !== 'ADMIN') {
+      const isAuthorized = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+      if (!isAuthorized) {
         return res.status(403).json({ error: 'Only administrators can create projects.' });
       }
 
@@ -110,7 +148,19 @@ const projectController = {
       }
 
       // Create Project
-      const projectId = await Project.create({ projectName, clientName: trimmedClient, notes, deadline });
+      const projectId = await Project.create({
+        projectName,
+        clientName: trimmedClient,
+        notes,
+        deadline,
+        priority,
+        coordinatorId,
+        assignedTeam,
+        estimatedDelivery
+      });
+
+      // Initialize customizable workflow stages for the project
+      await Workflow.initProjectStages(projectId);
 
       // Create initial audit logs (with Notification Timeline Event)
       await AuditLog.create(projectId, 'Event: Project Created');
@@ -157,11 +207,19 @@ const projectController = {
         clientSignoff, 
         notes,
         deadline,
-        status
+        status,
+        internalNotes,
+        priority,
+        coordinatorId,
+        assignedTeam,
+        estimatedDelivery,
+        actualDelivery,
+        revisionCount
       } = req.body;
       const trimmedClient = clientName ? clientName.trim() : '';
 
-      if (req.user.role !== 'ADMIN') {
+      const isAuthorized = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+      if (!isAuthorized) {
         return res.status(403).json({ error: 'Only administrators can update projects.' });
       }
 
@@ -206,7 +264,14 @@ const projectController = {
         clientSignoff: so,
         notes,
         deadline,
-        status: finalStatus
+        status: finalStatus,
+        internalNotes,
+        priority,
+        coordinatorId,
+        assignedTeam,
+        estimatedDelivery,
+        actualDelivery,
+        revisionCount
       });
 
       // 5. Track Changes and Log to Audit History
@@ -252,15 +317,38 @@ const projectController = {
           changes.push('Event: Project In Progress');
         } else if (finalStatus === 'Ready For Review') {
           changes.push('Event: Ready For Review');
-          // Send notification to Client
-          await Notification.create({
-            projectId: id,
-            message: `Ready For Review: Project '${projectName}' is ready for review. Please check deliverables and provide feedback.`,
-            type: 'warning',
-            recipient: trimmedClient
-          });
         }
         changes.push(`Project status updated from '${currentProject.status}' to '${finalStatus}'`);
+      }
+
+      // Notify team members when assigned
+      const fAssignedTeam = assignedTeam !== undefined ? (typeof assignedTeam === 'object' ? JSON.stringify(assignedTeam) : assignedTeam) : currentProject.assignedTeam;
+      if (currentProject.assignedTeam !== fAssignedTeam && fAssignedTeam) {
+        try {
+          const team = typeof fAssignedTeam === 'string' ? JSON.parse(fAssignedTeam) : fAssignedTeam;
+          if (Array.isArray(team)) {
+            for (const member of team) {
+              await Notification.create({
+                projectId: id,
+                message: `Project Assigned: You have been assigned to project '${projectName}'.`,
+                type: 'info',
+                recipient: member
+              });
+            }
+          }
+        } catch (e) {
+          if (typeof fAssignedTeam === 'string') {
+            const team = fAssignedTeam.split(',').map(t => t.trim());
+            for (const member of team) {
+              await Notification.create({
+                projectId: id,
+                message: `Project Assigned: You have been assigned to project '${projectName}'.`,
+                type: 'info',
+                recipient: member
+              });
+            }
+          }
+        }
       }
 
       // Save all audit logs
@@ -492,27 +580,36 @@ const projectController = {
       }
 
       // Security check
-      if (req.user.role === 'CLIENT' && project.clientName !== req.user.clientName) {
+      if (isClientRole(req.user.role) && project.clientName !== req.user.clientName) {
         return res.status(403).json({ error: 'Forbidden. Access to this project deliverables is restricted.' });
       }
 
-      const list = await Deliverable.findByProjectId(id);
+      let list = await Deliverable.findByProjectId(id);
+
+      // Clients should never see deleted deliverables
+      if (isClientRole(req.user.role)) {
+        list = list.filter(d => d.status !== 'Deleted');
+      }
+
       res.status(200).json(list);
     } catch (err) {
       next(err);
     }
   },
 
-  // Upload deliverable metadata + file (Admin only)
+  // Upload deliverable metadata + file (Admin/Super Admin only)
   uploadDeliverable: async (req, res, next) => {
     try {
       const { id } = req.params;
+      const { type } = req.body;
+      
       const project = await Project.findById(id);
       if (!project) {
         return res.status(404).json({ error: 'Project not found.' });
       }
 
-      if (req.user.role !== 'ADMIN') {
+      const isAuthorized = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+      if (!isAuthorized) {
         return res.status(403).json({ error: 'Only administrators can upload deliverables.' });
       }
 
@@ -521,23 +618,28 @@ const projectController = {
       }
 
       const originalName = req.file.originalname;
-      const filePath = req.file.filename; // store the random secure filename generated by multer
+      const filePath = req.file.filename;
 
       // Calculate versioning dynamically based on fileName
       const latestVer = await Deliverable.getLatestVersion(id, originalName);
       const nextVer = latestVer + 1;
 
       // Insert deliverable
-      await Deliverable.create({
+      const newDeliverableId = await Deliverable.create({
         projectId: id,
         fileName: originalName,
         filePath: filePath,
         versionNumber: nextVer,
-        uploadedBy: req.user.username
+        uploadedBy: req.user.username,
+        type: type || 'Preview',
+        status: 'Active'
       });
 
+      // Mark previous versions of same file as Replaced
+      await Deliverable.markPreviousVersionsReplaced(id, originalName, newDeliverableId);
+
       // Audit logs
-      await AuditLog.create(id, `Uploaded deliverable: ${originalName} (v${nextVer})`);
+      await AuditLog.create(id, `Uploaded deliverable: ${originalName} (v${nextVer}) [${type || 'Preview'}]`);
       await AuditLog.create(id, `File deliverable ${originalName} (v${nextVer}) uploaded by admin user ${req.user.username}`);
 
       // Notify Client
@@ -549,6 +651,36 @@ const projectController = {
       });
 
       res.status(201).json({ message: 'Deliverable uploaded successfully.', version: nextVer });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  // Soft delete a deliverable (Admin/Super Admin only)
+  deleteDeliverable: async (req, res, next) => {
+    try {
+      const { id, deliverableId } = req.params;
+      const project = await Project.findById(id);
+      if (!project) {
+        return res.status(404).json({ error: 'Project not found.' });
+      }
+
+      const isAuthorized = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+      if (!isAuthorized) {
+        return res.status(403).json({ error: 'Only administrators can manage deliverables.' });
+      }
+
+      const deliverable = await Deliverable.findById(deliverableId);
+      if (!deliverable || deliverable.projectId !== parseInt(id, 10)) {
+        return res.status(404).json({ error: 'Deliverable not found.' });
+      }
+
+      await Deliverable.updateStatus(deliverableId, 'Deleted');
+
+      // Audit logs
+      await AuditLog.create(id, `Deleted deliverable: ${deliverable.fileName} (v${deliverable.versionNumber}) by ${req.user.username}`);
+
+      res.status(200).json({ message: 'Deliverable deleted successfully.' });
     } catch (err) {
       next(err);
     }

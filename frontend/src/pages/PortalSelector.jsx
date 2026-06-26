@@ -4,7 +4,7 @@ import api from '../services/api';
 import { Film, Lock, User, Eye, EyeOff, ChevronRight, ArrowLeft } from 'lucide-react';
 
 const PortalSelector = () => {
-  const [mode, setMode] = useState('select'); // 'select' or 'login'
+  const [mode, setMode] = useState('select'); // 'select', 'login', 'register'
   const [selectedPortal, setSelectedPortal] = useState(''); // 'admin' or 'client'
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -12,6 +12,42 @@ const PortalSelector = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+
+  // Registration States
+  const [regStudioName, setRegStudioName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [regUsername, setRegUsername] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regSuccess, setRegSuccess] = useState(false);
+
+  const handleRegisterSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    
+    if (!regStudioName.trim() || !regEmail.trim() || !regUsername.trim() || !regPassword.trim()) {
+      setError('Please fill in all required fields.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await api.registerCompany(
+        regStudioName.trim(),
+        regEmail.trim(),
+        regPhone.trim(),
+        regUsername.trim(),
+        regPassword.trim()
+      );
+      setRegSuccess(true);
+      setError('');
+    } catch (err) {
+      console.error(err);
+      setError(err.message || 'Registration failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     // Clear old credentials on mount
@@ -70,15 +106,18 @@ const PortalSelector = () => {
 
       // Check if selected portal matches role
       const userRole = res.user.role.toLowerCase();
-      if (selectedPortal === 'admin' && userRole !== 'admin') {
-        throw new Error('Access denied: You do not have administrator permissions.');
+      const isAdminPortalRole = ['super_admin', 'admin', 'team_member'].includes(userRole);
+      const isClientPortalRole = ['client_coordinator', 'client_reviewer', 'client'].includes(userRole);
+
+      if (selectedPortal === 'admin' && !isAdminPortalRole) {
+        throw new Error('Access denied: You do not have administrator or team permissions.');
       }
-      if (selectedPortal === 'client' && userRole !== 'client') {
+      if (selectedPortal === 'client' && !isClientPortalRole) {
         throw new Error('Access denied: Please use the Client Portal login with client credentials.');
       }
 
       // Redirect based on role
-      if (res.user.role === 'ADMIN') {
+      if (isAdminPortalRole) {
         navigate('/admin/dashboard');
       } else {
         navigate('/client/dashboard');
@@ -180,7 +219,7 @@ const PortalSelector = () => {
               </button>
             </div>
           </div>
-        ) : (
+        ) : mode === 'login' ? (
           /* Login Form Screen */
           <div className="portal-selection-card admin-card glass-panel-glow" style={{ maxWidth: '420px', width: '100%', margin: '0 auto' }}>
             <div className="card-header" style={{ textAlign: 'center', marginBottom: '24px', position: 'relative' }}>
@@ -271,7 +310,145 @@ const PortalSelector = () => {
               >
                 <span>Switch to {selectedPortal === 'client' ? 'Admin Login' : 'Client Login'}</span>
               </button>
+
+              {selectedPortal === 'client' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setRegSuccess(false);
+                    setError('');
+                    setRegStudioName('');
+                    setRegEmail('');
+                    setRegPhone('');
+                    setRegUsername('');
+                    setRegPassword('');
+                  }}
+                  className="toggle-client-mode-btn"
+                  style={{ justifySelf: 'center', margin: '4px auto 0 auto', color: 'var(--cyan-accent)', opacity: 0.95 }}
+                >
+                  <span>Need a studio account? Register Company</span>
+                </button>
+              )}
             </form>
+          </div>
+        ) : (
+          /* Client Registration Form Screen */
+          <div className="portal-selection-card client-card glass-panel-glow" style={{ maxWidth: '440px', width: '100%', margin: '0 auto' }}>
+            <div className="card-header" style={{ textAlign: 'center', marginBottom: '20px', position: 'relative' }}>
+              <button 
+                onClick={() => setMode('login')} 
+                className="btn-back" 
+                style={{ position: 'absolute', left: '-12px', top: '-10px', background: 'none', border: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}
+              >
+                <ArrowLeft size={14} />
+                <span>Cancel</span>
+              </button>
+              <div className="badge-premium cyan">REGISTRATION FORM</div>
+              <h3 style={{ marginTop: '12px' }}>Studio Onboarding</h3>
+              <p>Register your company and coordinator login details.</p>
+            </div>
+
+            {regSuccess ? (
+              <div style={{ textAlign: 'center', padding: '16px 0' }}>
+                <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: 'rgba(16, 245, 160, 0.15)', color: '#10F5A0', display: 'flex', alignItems: 'center', justifycontent: 'center', margin: '0 auto 16px auto', fontSize: '20px', fontWeight: 'bold' }}>✓</div>
+                <h4 style={{ color: '#ffffff', marginBottom: '8px' }}>Registration Submitted!</h4>
+                <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '24px', lineHeight: 1.5 }}>
+                  Your request has been successfully queued. An administrator will review your application. You will be able to log in once your credentials have been activated.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setMode('login')}
+                  className="btn-portal-enter client"
+                  style={{ width: '100%' }}
+                >
+                  <span>Back to Login</span>
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleRegisterSubmit} className="portal-login-form">
+                {error && (
+                  <div className="auth-error-lbl" style={{ display: 'block', padding: '10px 14px', background: 'rgba(244, 63, 94, 0.15)', border: '1px solid rgba(244, 63, 94, 0.3)', borderRadius: '6px', color: '#FDA4AF', marginBottom: '14px', fontSize: '13px' }}>
+                    {error}
+                  </div>
+                )}
+
+                <div className="form-group" style={{ marginBottom: '14px' }}>
+                  <label htmlFor="reg-client-name">Company Name *</label>
+                  <input 
+                    type="text" 
+                    id="reg-client-name"
+                    placeholder="e.g. Paramount Studios"
+                    value={regStudioName}
+                    onChange={(e) => setRegStudioName(e.target.value)}
+                    required
+                    disabled={loading}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: '14px' }}>
+                  <label htmlFor="reg-email">Contact Email *</label>
+                  <input 
+                    type="email" 
+                    id="reg-email"
+                    placeholder="e.g. delivery@paramount.com"
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    required
+                    disabled={loading}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: '14px' }}>
+                  <label htmlFor="reg-phone">Contact Phone</label>
+                  <input 
+                    type="text" 
+                    id="reg-phone"
+                    placeholder="e.g. +1-555-0100"
+                    value={regPhone}
+                    onChange={(e) => setRegPhone(e.target.value)}
+                    disabled={loading}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: '14px' }}>
+                  <label htmlFor="reg-username">Desired Coordinator Username *</label>
+                  <input 
+                    type="text" 
+                    id="reg-username"
+                    placeholder="e.g. paramount_ops"
+                    value={regUsername}
+                    onChange={(e) => setRegUsername(e.target.value)}
+                    required
+                    disabled={loading}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: '20px' }}>
+                  <label htmlFor="reg-password">Password *</label>
+                  <input 
+                    type="password" 
+                    id="reg-password"
+                    placeholder="Enter coordinator password"
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    required
+                    disabled={loading}
+                  />
+                </div>
+
+                <button 
+                  type="submit" 
+                  id="btn-register-submit" 
+                  className="btn-portal-enter client" 
+                  disabled={loading} 
+                  style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center' }}
+                >
+                  <span>{loading ? 'Submitting Application...' : 'Submit Registration'}</span>
+                  {!loading && <ChevronRight size={14} />}
+                </button>
+              </form>
+            )}
           </div>
         )}
 

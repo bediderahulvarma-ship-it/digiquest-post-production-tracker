@@ -24,6 +24,8 @@ const reportRoutes = require('./routes/reportRoutes');
 const commentRoutes = require('./routes/commentRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const userRoutes = require('./routes/userRoutes');
+const registrationRoutes = require('./routes/registrationRoutes');
+const workflowRoutes = require('./routes/workflowRoutes');
 
 // Create uploads folder if not exists
 const fs = require('fs');
@@ -40,6 +42,8 @@ app.use('/api/reports', reportRoutes);
 app.use('/api/comments', commentRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/registrations', registrationRoutes);
+app.use('/api/workflows', workflowRoutes);
 
 // Optional: Serve frontend static assets in production mode
 const frontendBuildPath = path.join(__dirname, '../frontend/dist');

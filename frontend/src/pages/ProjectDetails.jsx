@@ -7,7 +7,7 @@ import ThemeSelector from '../components/ThemeSelector';
 import { jsPDF } from 'jspdf';
 import { 
   ArrowLeft, Edit2, Trash2, Calendar, User, FileText, AlertCircle, 
-  RefreshCw, Eye, Paperclip, Download, Upload, Circle, Clock, Check, X, ShieldCheck
+  RefreshCw, Eye, Paperclip, Download, Upload, Circle, Clock, Check, X, ShieldCheck, Users
 } from 'lucide-react';
 
 const ProjectDetails = () => {
@@ -15,9 +15,11 @@ const ProjectDetails = () => {
   const navigate = useNavigate();
   
   // --- Role & Username Resolution ---
-  const userRole = localStorage.getItem('role') || 'admin'; // admin / client
+  const userRole = localStorage.getItem('role') || 'admin';
+  const isAdmin = ['super_admin', 'admin', 'team_member'].includes(userRole);
+  const isClient = ['client_coordinator', 'client_reviewer', 'client'].includes(userRole);
   const clientName = localStorage.getItem('clientName') || '';
-  const currentUser = localStorage.getItem('userName') || (userRole === 'admin' ? 'Producer' : 'Client');
+  const currentUser = localStorage.getItem('userName') || (isAdmin ? 'Producer' : 'Client');
 
   // --- Enforce Route Protection ---
   useEffect(() => {
@@ -32,8 +34,18 @@ const ProjectDetails = () => {
   const [auditLogs, setAuditLogs] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [deliverables, setDeliverables] = useState([]);
+  const [projectStages, setProjectStages] = useState([]); // Dynamic stages progress list
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  // Video preview states
+  const [previewVideoUrl, setPreviewVideoUrl] = useState(null);
+  const [previewVideoName, setPreviewVideoName] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  // User list states
+  const [adminsList, setAdminsList] = useState([]);
+  const [teamList, setTeamList] = useState([]);
 
   // File Upload states
   const [uploading, setUploading] = useState(false);
@@ -53,7 +65,11 @@ const ProjectDetails = () => {
     projectName: '',
     clientName: '',
     notes: '',
-    deadline: ''
+    deadline: '',
+    priority: 'Medium',
+    coordinatorId: '',
+    assignedTeam: [],
+    estimatedDelivery: ''
   });
   const [saveLoading, setSaveLoading] = useState(false);
   const [editError, setEditError] = useState('');
@@ -82,7 +98,7 @@ const ProjectDetails = () => {
       const data = await api.getProjectById(projectId);
       
       // Security guard: Clients cannot view other client projects
-      if (userRole === 'client' && data.project.clientName !== clientName) {
+      if (isClient && data.project.clientName !== clientName) {
         setError('Unauthorized access: This project does not belong to your studio.');
         setLoading(false);
         return;
@@ -91,6 +107,7 @@ const ProjectDetails = () => {
       setProject(data.project);
       setAuditLogs(data.auditLogs);
       setReviews(data.reviews || []);
+      setProjectStages(data.stagesProgress || []);
 
       try {
         const delivs = await api.getDeliverables(projectId);
@@ -106,7 +123,17 @@ const ProjectDetails = () => {
         projectName: data.project.projectName,
         clientName: data.project.clientName,
         notes: data.project.notes || '',
-        deadline: data.project.deadline || ''
+        deadline: data.project.deadline || '',
+        priority: data.project.priority || 'Medium',
+        coordinatorId: data.project.coordinatorId || '',
+        assignedTeam: (() => {
+          try {
+            return JSON.parse(data.project.assignedTeam || '[]');
+          } catch {
+            return data.project.assignedTeam ? [data.project.assignedTeam] : [];
+          }
+        })(),
+        estimatedDelivery: data.project.estimatedDelivery || ''
       });
     } catch (err) {
       console.error(err);
@@ -114,7 +141,21 @@ const ProjectDetails = () => {
     } finally {
       if (showLoader) setLoading(false);
     }
-  }, [projectId, userRole, clientName, currentUser]);
+  }, [projectId, userRole, clientName, currentUser, isClient]);
+
+  const loadUsersList = useCallback(async () => {
+    try {
+      const allUsers = await api.getUsers();
+      setAdminsList(allUsers.filter(u => u.role === 'ADMIN' || u.role === 'SUPER_ADMIN'));
+      setTeamList(allUsers.filter(u => u.role === 'TEAM_MEMBER'));
+    } catch (err) {
+      console.error('Failed to load users list:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadUsersList();
+  }, [loadUsersList]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -609,7 +650,13 @@ const ProjectDetails = () => {
         clientSignoff: project.clientSignoff,
         notes: project.notes,
         deadline: project.deadline,
-        status: newStatus
+        status: newStatus,
+        priority: project.priority,
+        coordinatorId: project.coordinatorId,
+        assignedTeam: project.assignedTeam,
+        estimatedDelivery: project.estimatedDelivery,
+        actualDelivery: project.actualDelivery,
+        revisionCount: project.revisionCount
       });
       showAlert('success', `Status transitioned to "${newStatus}"!`);
       fetchProjectDetails(false);
@@ -620,52 +667,68 @@ const ProjectDetails = () => {
     }
   };
 
-  // --- Checklist Toggle Handler ---
-  const handleToggleChecklist = async (field, currentValue) => {
-    // Role Authorization Check
-    if (userRole === 'client') {
+  // --- Dynamic Stages Progress Toggle ---
+  const handleToggleStage = async (stageId, currentStatus) => {
+    if (isClient) {
       showAlert('error', 'Unauthorized: Only DigiQuest producers can toggle delivery checklist items.');
       return;
     }
 
-    const newValue = currentValue === 1 ? 0 : 1;
-    
-    // Front-end warning for business rule: Client Sign-off check
-    if (field === 'clientSignoff' && newValue === 1) {
-      const hasIncomplete = (
-        project.colourGrading === 0 ||
-        project.audioMix === 0 ||
-        project.subtitle === 0 ||
-        project.formatConversion === 0
-      );
-      if (hasIncomplete) {
-        showAlert(
-          'error',
-          'Business Rule Violation: Client Sign-off is blocked. All core tasks (Colour Grading, Audio Mix, Subtitles, Format Conversion) must be completed first!'
-        );
-        return;
-      }
-    }
+    const nextStatus = currentStatus === 'Completed' ? 'Pending' : 'Completed';
 
     try {
-      const authorName = userRole === 'admin' ? 'Admin Producer' : clientName;
-      const res = await api.patchProjectStatus(projectId, field, newValue, userRole, authorName);
-      
-      // Notify coordinator if auto-revert happened
-      if (res.clientSignoffAutoDisabled) {
-        showAlert(
-          'warning',
-          'Notice: Client Sign-off has been automatically reset to Pending because a core task was set back to incomplete.'
-        );
-      } else {
-        showAlert('success', 'Project milestone updated successfully.');
-      }
-
-      // Reload project state silently
+      await api.updateProjectStageProgress(projectId, stageId, nextStatus);
+      showAlert('success', 'Project milestone updated successfully.');
       fetchProjectDetails(false);
     } catch (err) {
       showAlert('error', err.message || 'Failed to update checklist.');
     }
+  };
+
+  // --- Soft Delete Deliverable ---
+  const handleDeleteDeliverable = async (deliverableId, name, version) => {
+    if (!window.confirm(`Are you sure you want to delete "${name}" (v${version})?`)) {
+      return;
+    }
+    try {
+      await api.deleteDeliverable(projectId, deliverableId);
+      showAlert('success', `Deliverable "${name}" v${version} deleted.`);
+      fetchProjectDetails(false);
+    } catch (err) {
+      showAlert('error', err.message || 'Failed to delete deliverable.');
+    }
+  };
+
+  // --- Cinematic Video Preview ---
+  const handlePreviewVideo = async (deliverableId, fileName) => {
+    setPreviewLoading(true);
+    setPreviewVideoName(fileName);
+    setPreviewVideoUrl(null);
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'}/projects/${projectId}/deliverables/${deliverableId}/download`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (!response.ok) throw new Error('Failed to load video file for preview.');
+      const blob = await response.blob();
+      const objUrl = URL.createObjectURL(blob);
+      setPreviewVideoUrl(objUrl);
+    } catch (err) {
+      console.error(err);
+      showAlert('error', 'Failed to stream video preview.');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleClosePreview = () => {
+    if (previewVideoUrl) {
+      URL.revokeObjectURL(previewVideoUrl);
+    }
+    setPreviewVideoUrl(null);
+    setPreviewVideoName('');
   };
 
   // --- Delete Project ---
@@ -709,7 +772,11 @@ const ProjectDetails = () => {
         formatConversion: project.formatConversion,
         clientSignoff: project.clientSignoff,
         notes: editedProject.notes,
-        deadline: editedProject.deadline
+        deadline: editedProject.deadline,
+        priority: editedProject.priority,
+        coordinatorId: editedProject.coordinatorId ? parseInt(editedProject.coordinatorId, 10) : null,
+        assignedTeam: JSON.stringify(editedProject.assignedTeam),
+        estimatedDelivery: editedProject.estimatedDelivery
       });
       setIsEditing(false);
       showAlert('success', 'Project settings updated successfully!');
@@ -895,13 +962,51 @@ const ProjectDetails = () => {
                 <div className="metadata-rows">
                   <div className="meta-row">
                     <User className="meta-icon" />
+                    <span className="meta-label">Project UID:</span>
+                    <strong className="meta-value" style={{ color: 'var(--primary)' }}>{project.projectUid || 'N/A'}</strong>
+                  </div>
+                  <div className="meta-row">
+                    <AlertCircle className="meta-icon" />
+                    <span className="meta-label">Priority:</span>
+                    <strong className="meta-value" style={{ 
+                      color: project.priority === 'Critical' ? '#EF4444' : project.priority === 'High' ? '#FBBF24' : '#10F5A0' 
+                    }}>{project.priority || 'Medium'}</strong>
+                  </div>
+                  <div className="meta-row">
+                    <User className="meta-icon" />
                     <span className="meta-label">Client Studio:</span>
                     <strong className="meta-value">{project.clientName}</strong>
                   </div>
                   <div className="meta-row">
                     <Calendar className="meta-icon" />
-                    <span className="meta-label">Delivery Deadline:</span>
+                    <span className="meta-label">Estimated Delivery:</span>
+                    <strong className="meta-value">{formatDate(project.estimatedDelivery)}</strong>
+                  </div>
+                  <div className="meta-row">
+                    <Calendar className="meta-icon" />
+                    <span className="meta-label">Contractual SLA Deadline:</span>
                     <strong className="meta-value" style={{ color: '#818CF8' }}>{formatDate(project.deadline)}</strong>
+                  </div>
+                  <div className="meta-row">
+                    <User className="meta-icon" />
+                    <span className="meta-label">Lead Coordinator:</span>
+                    <strong className="meta-value">
+                      {adminsList.find(a => a.id === project.coordinatorId)?.username || (project.coordinatorId ? `ID: ${project.coordinatorId}` : 'Unassigned')}
+                    </strong>
+                  </div>
+                  <div className="meta-row">
+                    <Users className="meta-icon" />
+                    <span className="meta-label">Assigned Team:</span>
+                    <strong className="meta-value">
+                      {(() => {
+                        try {
+                          const t = JSON.parse(project.assignedTeam || '[]');
+                          return t.length > 0 ? t.join(', ') : 'Unassigned';
+                        } catch {
+                          return project.assignedTeam || 'Unassigned';
+                        }
+                      })()}
+                    </strong>
                   </div>
                   <div className="meta-row">
                     <Clock className="meta-icon" />
@@ -947,7 +1052,7 @@ const ProjectDetails = () => {
                 </div>
 
                 <div className="form-group">
-                  <label>Client Studio / Distributor *</label>
+                  <label>Client Studio Name *</label>
                   <input
                     type="text"
                     value={editedProject.clientName}
@@ -956,13 +1061,86 @@ const ProjectDetails = () => {
                   />
                 </div>
 
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  <div className="form-group">
+                    <label>Priority Level</label>
+                    <select
+                      value={editedProject.priority}
+                      onChange={(e) => setEditedProject({ ...editedProject, priority: e.target.value })}
+                    >
+                      <option value="Low">Low</option>
+                      <option value="Medium">Medium</option>
+                      <option value="High">High</option>
+                      <option value="Critical">Critical</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label>Lead Coordinator</label>
+                    <select
+                      value={editedProject.coordinatorId}
+                      onChange={(e) => setEditedProject({ ...editedProject, coordinatorId: e.target.value })}
+                    >
+                      <option value="">-- Unassigned --</option>
+                      {adminsList.map(a => (
+                        <option key={a.id} value={a.id}>{a.username}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  <div className="form-group">
+                    <label>Estimated Internal Delivery</label>
+                    <input
+                      type="date"
+                      value={editedProject.estimatedDelivery}
+                      onChange={(e) => setEditedProject({ ...editedProject, estimatedDelivery: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label>Contractual SLA Deadline</label>
+                    <input
+                      type="date"
+                      value={editedProject.deadline}
+                      onChange={(e) => setEditedProject({ ...editedProject, deadline: e.target.value })}
+                    />
+                  </div>
+                </div>
+
                 <div className="form-group">
-                  <label>Delivery Deadline</label>
-                  <input
-                    type="date"
-                    value={editedProject.deadline}
-                    onChange={(e) => setEditedProject({ ...editedProject, deadline: e.target.value })}
-                  />
+                  <label>Assign Team Specialty Members</label>
+                  <div style={{ 
+                    display: 'grid', 
+                    gridTemplateColumns: '1fr 1fr', 
+                    gap: '8px', 
+                    background: 'rgba(5, 7, 15, 0.45)', 
+                    border: '1px solid var(--border-color)', 
+                    borderRadius: '6px', 
+                    padding: '12px', 
+                    maxHeight: '120px', 
+                    overflowY: 'auto' 
+                  }}>
+                    {teamList.map((tm) => (
+                      <label key={tm.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', margin: 0, color: '#f8fafc' }}>
+                        <input 
+                          type="checkbox" 
+                          checked={editedProject.assignedTeam.includes(tm.username)} 
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setEditedProject(prev => {
+                              const team = checked 
+                                ? [...prev.assignedTeam, tm.username]
+                                : prev.assignedTeam.filter(name => name !== tm.username);
+                              return { ...prev, assignedTeam: team };
+                            });
+                          }}
+                        />
+                        <span>{tm.username} ({tm.teamRole || 'Editor'})</span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="form-group">
@@ -1005,7 +1183,7 @@ const ProjectDetails = () => {
                         <span className="node-date pending">Pending Sync</span>
                       )}
                     </div>
-                    {idx < 4 && <div className="timeline-segment-line"></div>}
+                    {idx < getMilestones().length - 1 && <div className="timeline-segment-line"></div>}
                   </div>
                 );
               })}
@@ -1013,7 +1191,7 @@ const ProjectDetails = () => {
           </div>
 
           {/* Internal Team Notes (Admin only) */}
-          {userRole === 'admin' && (
+          {['super_admin', 'admin'].includes(userRole) && (
             <div className="card admin-notes-card premium-glass-card" style={{ marginBottom: '24px' }}>
               <h3 style={{ margin: '0 0 8px 0', fontSize: '15px', color: 'var(--text-primary)' }}>Internal Coordinator Notes</h3>
               <p className="checklist-subtext" style={{ margin: '0 0 12px 0' }}>These notes are strictly internal and are never visible to clients.</p>
@@ -1090,7 +1268,7 @@ const ProjectDetails = () => {
           )}
 
           {/* Client Review Panel */}
-          {userRole === 'client' && project.status === 'Ready For Review' && (
+          {isClient && project.status === 'Ready For Review' && (
             <div className="card client-review-action-card premium-glass-card animate-slide-up" style={{ border: '1px solid rgba(168, 85, 247, 0.3)', background: 'rgba(168, 85, 247, 0.05)', padding: '20px', marginBottom: '24px' }}>
               <h3 style={{ color: '#C084FC', display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 10px 0', fontSize: '15px', fontWeight: '700' }}>
                 <AlertCircle size={18} />
@@ -1099,15 +1277,29 @@ const ProjectDetails = () => {
               <p style={{ fontSize: '13px', margin: '0 0 16px 0', opacity: '0.85', lineHeight: '1.4' }}>
                 The post-production team has marked this project as <strong>Ready for Review</strong>. Please inspect the deliverables below. You can choose to approve and sign off, or submit detailed revision feedback.
               </p>
-              <div style={{ display: 'flex', gap: '12px' }}>
-                <button 
-                  className="btn-primary" 
-                  onClick={() => setApproveModalOpen(true)}
-                  disabled={actionLoading}
-                  style={{ background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)', border: 'none', boxShadow: '0 2px 8px rgba(16, 185, 129, 0.2)' }}
-                >
-                  <span>Approve & Sign-off</span>
-                </button>
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                {userRole === 'client_reviewer' ? (
+                  <>
+                    <button 
+                      className="btn-primary disabled" 
+                      disabled
+                      style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', cursor: 'not-allowed', color: 'rgba(255,255,255,0.3)' }}
+                      title="Final Sign-off is restricted to Client Coordinators"
+                    >
+                      <span>Approve & Sign-off</span>
+                    </button>
+                    <span style={{ color: '#FDA4AF', fontSize: '12.5px' }}>⚠️ Sign-off restricted to coordinators.</span>
+                  </>
+                ) : (
+                  <button 
+                    className="btn-primary" 
+                    onClick={() => setApproveModalOpen(true)}
+                    disabled={actionLoading}
+                    style={{ background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)', border: 'none', boxShadow: '0 2px 8px rgba(16, 185, 129, 0.2)' }}
+                  >
+                    <span>Approve & Sign-off</span>
+                  </button>
+                )}
                 <button 
                   className="btn-outline" 
                   onClick={() => setRejectModalOpen(true)}
@@ -1124,103 +1316,46 @@ const ProjectDetails = () => {
           <div className="card details-checklist-card premium-glass-card">
             <h2>Post-Production Quality Gates Checklist</h2>
             <p className="checklist-subtext">
-              {userRole === 'admin' 
+              {isAdmin 
                 ? 'Toggle individual items to update checklist status.' 
-                : 'View checklist task states. Only Distributor Sign-off is interactive for client coordinates.'}
+                : 'View checklist task states. Only Client Coordinator is authorized to sign off.'}
             </p>
 
             <div className="checklist-items-list">
-              
-              {/* Task 1: Color Grading */}
-              <div className="checklist-toggle-item">
-                <div className="task-info">
-                  <span className="task-index">01</span>
-                  <div>
-                    <h4>Colour Grading</h4>
-                    <p>LUT adjustments, scene-matching, and final primary/secondary grading.</p>
+              {projectStages.map((stage, idx) => {
+                const orderNum = String(idx + 1).padStart(2, '0');
+                const isSliderActive = stage.status === 'Completed';
+                const isSliderDisabled = isClient;
+                
+                return (
+                  <div key={stage.stageId} className="checklist-toggle-item">
+                    <div className="task-info">
+                      <span className="task-index">{orderNum}</span>
+                      <div>
+                        <h4>{stage.name}</h4>
+                        <p>
+                          {stage.completedAt 
+                            ? `Completed by ${stage.completedBy || 'System'} on ${new Date(stage.completedAt).toLocaleDateString('en-IN')}` 
+                            : 'Status: Pending completion.'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={`toggle-slider ${isSliderActive ? 'active' : ''} ${isSliderDisabled ? 'disabled' : ''}`}
+                      onClick={() => handleToggleStage(stage.stageId, stage.status)}
+                      disabled={isSliderDisabled}
+                    >
+                      <div className="slider-handle"></div>
+                    </button>
                   </div>
+                );
+              })}
+              {projectStages.length === 0 && (
+                <div style={{ color: 'var(--text-secondary)', fontStyle: 'italic', padding: '16px 0', fontSize: '13px' }}>
+                  No stages loaded for this project track.
                 </div>
-                <button
-                  type="button"
-                  className={`toggle-slider ${project.colourGrading ? 'active' : ''} ${userRole === 'client' ? 'disabled' : ''}`}
-                  onClick={() => handleToggleChecklist('colourGrading', project.colourGrading)}
-                >
-                  <div className="slider-handle"></div>
-                </button>
-              </div>
-
-              {/* Task 2: Audio Mix */}
-              <div className="checklist-toggle-item">
-                <div className="task-info">
-                  <span className="task-index">02</span>
-                  <div>
-                    <h4>Audio Mix & Mastering</h4>
-                    <p>Dialogue normalization, Foley integration, background score, and 5.1 surround render.</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className={`toggle-slider ${project.audioMix ? 'active' : ''} ${userRole === 'client' ? 'disabled' : ''}`}
-                  onClick={() => handleToggleChecklist('audioMix', project.audioMix)}
-                >
-                  <div className="slider-handle"></div>
-                </button>
-              </div>
-
-              {/* Task 3: Subtitles */}
-              <div className="checklist-toggle-item">
-                <div className="task-info">
-                  <span className="task-index">03</span>
-                  <div>
-                    <h4>Subtitles & Captions</h4>
-                    <p>Time-synchronized SRT/VTT file creation and burn-in overlay options validation.</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className={`toggle-slider ${project.subtitle ? 'active' : ''} ${userRole === 'client' ? 'disabled' : ''}`}
-                  onClick={() => handleToggleChecklist('subtitle', project.subtitle)}
-                >
-                  <div className="slider-handle"></div>
-                </button>
-              </div>
-
-              {/* Task 4: Format Conversion */}
-              <div className="checklist-toggle-item">
-                <div className="task-info">
-                  <span className="task-index">04</span>
-                  <div>
-                    <h4>Format Conversion & Export</h4>
-                    <p>DCP packages creation, Prores master files, and MP4/H264 web delivery renders.</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className={`toggle-slider ${project.formatConversion ? 'active' : ''} ${userRole === 'client' ? 'disabled' : ''}`}
-                  onClick={() => handleToggleChecklist('formatConversion', project.formatConversion)}
-                >
-                  <div className="slider-handle"></div>
-                </button>
-              </div>
-
-              {/* Task 5: Client Sign-off */}
-              <div className="checklist-toggle-item signoff-item">
-                <div className="task-info">
-                  <span className="task-index">05</span>
-                  <div>
-                    <h4>Client Sign-off & Final Approval</h4>
-                    <p>Approval confirmation from distributor coordinator. *Managed via official review actions workflow.</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className={`toggle-slider ${project.clientSignoff ? 'active' : ''} disabled`}
-                  disabled
-                >
-                  <div className="slider-handle"></div>
-                </button>
-              </div>
-
+              )}
             </div>
           </div>
 
@@ -1252,12 +1387,13 @@ const ProjectDetails = () => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '16px' }}>
                 {Object.entries(
                   deliverables.reduce((acc, curr) => {
+                    if (curr.status === 'Deleted') return acc;
                     if (!acc[curr.fileName]) acc[curr.fileName] = [];
                     acc[curr.fileName].push(curr);
                     return acc;
                   }, {})
                 ).map(([name, versions]) => {
-                  // Sort descending: highest version first
+                  if (versions.length === 0) return null;
                   versions.sort((a, b) => b.versionNumber - a.versionNumber);
                   const latest = versions[0];
                   
@@ -1286,25 +1422,69 @@ const ProjectDetails = () => {
                             v{latest.versionNumber} (LATEST)
                           </span>
                         </div>
-                        <button 
-                          className="btn-file-dl" 
-                          onClick={() => handleFileDownload(latest.id, latest.fileName)}
-                          title="Download latest version"
-                          style={{
-                            background: 'rgba(255, 255, 255, 0.03)',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: '50%',
-                            width: '28px',
-                            height: '28px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer',
-                            color: 'var(--text-primary)'
-                          }}
-                        >
-                          <Download size={13} />
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          {/* Video Preview */}
+                          {['mp4', 'webm', 'ogg'].includes(latest.fileName.split('.').pop().toLowerCase()) && (
+                            <button 
+                              onClick={() => handlePreviewVideo(latest.id, latest.fileName)}
+                              title="Preview video asset"
+                              style={{
+                                background: 'rgba(59, 130, 246, 0.15)',
+                                border: '1px solid rgba(59, 130, 246, 0.25)',
+                                borderRadius: '50%',
+                                width: '28px',
+                                height: '28px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                                color: '#3B82F6'
+                              }}
+                            >
+                              <Eye size={13} />
+                            </button>
+                          )}
+                          {/* Soft Delete */}
+                          {isAdmin && (
+                            <button 
+                              onClick={() => handleDeleteDeliverable(latest.id, latest.fileName, latest.versionNumber)}
+                              title="Soft delete version"
+                              style={{
+                                background: 'rgba(244, 63, 94, 0.05)',
+                                border: '1px solid rgba(244, 63, 94, 0.2)',
+                                borderRadius: '50%',
+                                width: '28px',
+                                height: '28px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                                color: '#FDA4AF'
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                          <button 
+                            className="btn-file-dl" 
+                            onClick={() => handleFileDownload(latest.id, latest.fileName)}
+                            title="Download latest version"
+                            style={{
+                              background: 'rgba(255, 255, 255, 0.03)',
+                              border: '1px solid var(--border-color)',
+                              borderRadius: '50%',
+                              width: '28px',
+                              height: '28px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer',
+                              color: 'var(--text-primary)'
+                            }}
+                          >
+                            <Download size={13} />
+                          </button>
+                        </div>
                       </div>
 
                       <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', opacity: '0.8' }}>
@@ -1325,20 +1505,38 @@ const ProjectDetails = () => {
                                 <span style={{ color: 'var(--text-secondary)' }}>
                                   v{v.versionNumber} — Uploaded by {v.uploadedBy} on {new Date(v.uploadDate).toLocaleDateString('en-IN')}
                                 </span>
-                                <button 
-                                  onClick={() => handleFileDownload(v.id, v.fileName)}
-                                  style={{
-                                    background: 'none',
-                                    border: 'none',
-                                    color: 'var(--primary)',
-                                    cursor: 'pointer',
-                                    padding: '0',
-                                    fontSize: '11px',
-                                    textDecoration: 'underline'
-                                  }}
-                                >
-                                  Download
-                                </button>
+                                <div style={{ display: 'flex', gap: '10px' }}>
+                                  {['mp4', 'webm', 'ogg'].includes(v.fileName.split('.').pop().toLowerCase()) && (
+                                    <button 
+                                      onClick={() => handlePreviewVideo(v.id, v.fileName)}
+                                      style={{ background: 'none', border: 'none', color: '#3B82F6', cursor: 'pointer', fontSize: '11px', textDecoration: 'underline' }}
+                                    >
+                                      Preview
+                                    </button>
+                                  )}
+                                  {isAdmin && (
+                                    <button 
+                                      onClick={() => handleDeleteDeliverable(v.id, v.fileName, v.versionNumber)}
+                                      style={{ background: 'none', border: 'none', color: '#FDA4AF', cursor: 'pointer', fontSize: '11px', textDecoration: 'underline' }}
+                                    >
+                                      Delete
+                                    </button>
+                                  )}
+                                  <button 
+                                    onClick={() => handleFileDownload(v.id, v.fileName)}
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      color: 'var(--primary)',
+                                      cursor: 'pointer',
+                                      padding: '0',
+                                      fontSize: '11px',
+                                      textDecoration: 'underline'
+                                    }}
+                                  >
+                                    Download
+                                  </button>
+                                </div>
                               </div>
                             ))}
                           </div>
@@ -1351,7 +1549,7 @@ const ProjectDetails = () => {
             )}
 
             {/* Admin Upload block */}
-            {userRole === 'admin' && (
+            {isAdmin && (
               <div style={{ marginTop: '20px', borderTop: '1px dashed rgba(255,255,255,0.08)', paddingTop: '16px' }}>
                 <h4 style={{ fontSize: '12.5px', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '8px' }}>Upload Master Deliverable</h4>
                 <div style={{ position: 'relative' }}>
@@ -1640,6 +1838,35 @@ const ProjectDetails = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* VIDEO PREVIEW MODAL */}
+      {previewVideoUrl && (
+        <div className="modal-backdrop" style={{ zIndex: 9999 }}>
+          <div className="modal-content glass-panel-glow" style={{ maxWidth: '800px', width: '90%', padding: '20px', background: 'rgba(5, 7, 15, 0.95)', border: '1px solid var(--primary)' }}>
+            <div className="modal-header" style={{ marginBottom: '16px' }}>
+              <h2 style={{ fontSize: '16px' }}>Cinematic Preview: {previewVideoName}</h2>
+              <button className="btn-close" onClick={handleClosePreview}>
+                <X />
+              </button>
+            </div>
+            <div className="modal-body" style={{ padding: 0 }}>
+              {previewLoading ? (
+                <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                  <RefreshCw className="loading-spinner" />
+                  <p style={{ marginTop: '8px' }}>Streaming file from studio...</p>
+                </div>
+              ) : (
+                <video 
+                  src={previewVideoUrl} 
+                  controls 
+                  autoPlay 
+                  style={{ width: '100%', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)' }}
+                />
+              )}
+            </div>
           </div>
         </div>
       )}

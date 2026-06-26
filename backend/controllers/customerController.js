@@ -31,6 +31,28 @@ const customerController = {
     } catch (err) {
       next(err);
     }
+  },
+
+  updateCustomer: async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      const { clientName, email, phone } = req.body;
+
+      await Customer.update(id, { clientName, email, phone });
+      res.status(200).json({ message: 'Customer updated successfully.' });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  deleteCustomer: async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      await Customer.delete(id);
+      res.status(200).json({ message: 'Customer deleted successfully.' });
+    } catch (err) {
+      next(err);
+    }
   }
 };
 

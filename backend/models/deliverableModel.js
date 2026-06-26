@@ -46,17 +46,45 @@ const Deliverable = {
   },
 
   create: (data) => {
-    const { projectId, fileName, filePath, versionNumber, uploadedBy } = data;
+    const { projectId, fileName, filePath, versionNumber, uploadedBy, type, status } = data;
     return new Promise((resolve, reject) => {
       db.run(
-        `INSERT INTO deliverables (projectId, fileName, filePath, versionNumber, uploadedBy)
-         VALUES (?, ?, ?, ?, ?)`,
-        [projectId, fileName, filePath, versionNumber, uploadedBy],
+        `INSERT INTO deliverables (projectId, fileName, filePath, versionNumber, uploadedBy, type, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [projectId, fileName, filePath, versionNumber, uploadedBy, type || 'Preview', status || 'Active'],
         function(err) {
           if (err) {
             reject(err);
           } else {
             resolve(this.lastID);
+          }
+        }
+      );
+    });
+  },
+
+  updateStatus: (id, status) => {
+    return new Promise((resolve, reject) => {
+      db.run('UPDATE deliverables SET status = ? WHERE id = ?', [status, id], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(this.changes);
+        }
+      });
+    });
+  },
+
+  markPreviousVersionsReplaced: (projectId, fileName, currentId) => {
+    return new Promise((resolve, reject) => {
+      db.run(
+        "UPDATE deliverables SET status = 'Replaced' WHERE projectId = ? AND fileName = ? AND id != ? AND status = 'Active'",
+        [projectId, fileName, currentId],
+        function(err) {
+          if (err) {
+            reject(err);
+          } else {
+            resolve(this.changes);
           }
         }
       );

@@ -50,6 +50,14 @@ app.get('/health', (req, res) => {
   res.status(200).json({ status: 'OK', timestamp: new Date() });
 });
 
+// Root endpoint
+app.get("/", (req, res) => {
+  res.json({
+    status: "success",
+    message: "DigiQuest Post Production Tracker API is Running"
+  });
+});
+
 // Wildcard fallback to index.html for React router support (production only)
 app.get('*', (req, res, next) => {
   // Only serve if build files exist

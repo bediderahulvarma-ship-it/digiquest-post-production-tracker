@@ -164,7 +164,7 @@ const Workflow = {
           const allCoreDone = (updates.colourGrading === 1 && updates.audioMix === 1 && updates.subtitle === 1 && updates.formatConversion === 1);
           let finalStatus = 'Pending';
           if (allCoreDone) {
-            finalStatus = updates.clientSignoff === 1 ? 'Approved' : 'Completed';
+            finalStatus = updates.clientSignoff === 1 ? 'Approved' : 'Ready For Review';
           }
 
           db.get('SELECT status FROM projects WHERE id = ?', [projectId], (selErr, row) => {

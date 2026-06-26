@@ -5,6 +5,7 @@ const Notification = require('../models/notificationModel');
 const Deliverable = require('../models/deliverableModel');
 const Review = require('../models/reviewModel');
 const Workflow = require('../models/workflowModel');
+const Comment = require('../models/commentModel');
 const path = require('path');
 const fs = require('fs');
 const archiver = require('archiver');
@@ -422,9 +423,14 @@ const projectController = {
         return res.status(404).json({ error: 'Project not found.' });
       }
 
-      // Enforce project ownership
-      if (req.user.role === 'CLIENT' && project.clientName !== req.user.clientName) {
+      // Enforce project ownership for all client roles
+      if (isClientRole(req.user.role) && project.clientName !== req.user.clientName) {
         return res.status(403).json({ error: 'Forbidden. You do not own this project.' });
+      }
+
+      // Block Client Reviewers from final sign-off approval
+      if (req.user.role === 'CLIENT_REVIEWER') {
+        return res.status(403).json({ error: 'Forbidden. Client Reviewers are not authorized to perform final project sign-off.' });
       }
 
       // Status check
@@ -503,8 +509,8 @@ const projectController = {
         return res.status(404).json({ error: 'Project not found.' });
       }
 
-      // Enforce project ownership
-      if (req.user.role === 'CLIENT' && project.clientName !== req.user.clientName) {
+      // Enforce project ownership for all client roles
+      if (isClientRole(req.user.role) && project.clientName !== req.user.clientName) {
         return res.status(403).json({ error: 'Forbidden. You do not own this project.' });
       }
 

@@ -154,6 +154,16 @@ const AdminPortal = () => {
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // --- Fetch Clients List ---
+  const loadClients = useCallback(async () => {
+    try {
+      const data = await api.getCustomers();
+      setClients(data);
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+
   // Load admins and team specialty lists
   const loadUsersList = useCallback(async () => {
     try {
@@ -203,16 +213,6 @@ const AdminPortal = () => {
     }, 250);
     return () => clearTimeout(delayDebounceFn);
   }, [fetchDashboardData]);
-
-  // --- Fetch Clients List ---
-  const loadClients = useCallback(async () => {
-    try {
-      const data = await api.getCustomers();
-      setClients(data);
-    } catch (err) {
-      console.error(err);
-    }
-  }, []);
 
   // --- Fetch Global Audit History ---
   const loadGlobalLogs = useCallback(async () => {

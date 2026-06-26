@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import AuditLogsList from '../components/AuditLogsList';
 import CommentsSection from '../components/CommentsSection';
+import ThemeSelector from '../components/ThemeSelector';
 import { jsPDF } from 'jspdf';
 import { 
   ArrowLeft, Edit2, Trash2, Calendar, User, FileText, AlertCircle, 
@@ -797,37 +798,41 @@ const ProjectDetails = () => {
   return (
     <div className="project-details-page animate-fade-in">
       {/* Top action toolbar */}
-      <div className="details-toolbar premium-glass-card">
+      <div className="details-toolbar premium-glass-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <button className="btn-back" onClick={handleBack}>
           <ArrowLeft className="toolbar-icon" />
           <span>Back to Workspace</span>
         </button>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
-          {userRole === 'admin' && (
-            <>
-              {!isEditing ? (
-                <button className="btn-outline" onClick={() => setIsEditing(true)}>
-                  <Edit2 className="toolbar-icon" />
-                  <span>Edit Details</span>
-                </button>
-              ) : (
-                <button className="btn-outline" onClick={() => { setIsEditing(false); setEditError(''); }}>
-                  <Eye className="toolbar-icon" />
-                  <span>View Details</span>
-                </button>
-              )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          <ThemeSelector />
+          <div style={{ height: '20px', width: '1px', background: 'var(--border-color)' }}></div>
+          <div style={{ display: 'flex', gap: '10px' }}>
+            {userRole === 'admin' && (
+              <>
+                {!isEditing ? (
+                  <button className="btn-outline" onClick={() => setIsEditing(true)}>
+                    <Edit2 className="toolbar-icon" />
+                    <span>Edit Details</span>
+                  </button>
+                ) : (
+                  <button className="btn-outline" onClick={() => { setIsEditing(false); setEditError(''); }}>
+                    <Eye className="toolbar-icon" />
+                    <span>View Details</span>
+                  </button>
+                )}
 
-              <button 
-                className="btn-outline delete-btn-outline" 
-                onClick={handleDeleteProject}
-                style={{ borderColor: 'rgba(244, 63, 94, 0.4)', color: '#F43F5E' }}
-              >
-                <Trash2 className="toolbar-icon" style={{ color: '#F43F5E' }} />
-                <span>Delete Track</span>
-              </button>
-            </>
-          )}
+                <button 
+                  className="btn-outline delete-btn-outline" 
+                  onClick={handleDeleteProject}
+                  style={{ borderColor: 'rgba(244, 63, 94, 0.4)', color: '#F43F5E' }}
+                >
+                  <Trash2 className="toolbar-icon" style={{ color: '#F43F5E' }} />
+                  <span>Delete Track</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 

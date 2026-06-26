@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import ProjectCard from '../components/ProjectCard';
 import NotificationsCenter from '../components/NotificationsCenter';
+import ThemeSelector from '../components/ThemeSelector';
 import { 
   Search, Filter, LayoutGrid, AlertCircle, RefreshCw, Film, Clock, 
   CheckCircle2, ShieldCheck, ClipboardList, LogOut
@@ -194,6 +195,8 @@ const ClientPortal = () => {
             <h1>Release Deliveries Workspace: {clientName}</h1>
           </div>
           <div className="header-actions">
+            <ThemeSelector />
+            <div className="header-divider"></div>
             <NotificationsCenter recipient={clientName} />
             <div className="header-divider"></div>
             <div className="header-user">

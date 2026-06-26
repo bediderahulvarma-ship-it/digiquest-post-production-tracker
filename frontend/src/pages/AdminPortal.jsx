@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import ProjectCard from '../components/ProjectCard';
 import NotificationsCenter from '../components/NotificationsCenter';
+import ThemeSelector from '../components/ThemeSelector';
 import { StatusDistributionChart, MonthlyTrendsChart } from '../components/ReportChart';
 import { 
   Search, Plus, Filter, LayoutGrid, BarChart3, AlertCircle, RefreshCw, X, 
@@ -471,6 +472,8 @@ const AdminPortal = () => {
             <h1>DigiQuest Internal Team Workspace</h1>
           </div>
           <div className="header-actions">
+            <ThemeSelector />
+            <div className="header-divider"></div>
             <NotificationsCenter recipient="admin" />
             <div className="header-divider"></div>
             <div className="header-user">

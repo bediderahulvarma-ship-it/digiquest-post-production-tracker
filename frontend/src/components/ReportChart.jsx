@@ -9,6 +9,7 @@ import {
   Legend
 } from 'chart.js';
 import { Doughnut, Bar } from 'react-chartjs-2';
+import { useTheme } from './ThemeContext';
 
 // Register ChartJS modules
 ChartJS.register(
@@ -21,8 +22,22 @@ ChartJS.register(
   Legend
 );
 
+const ACCENT_COLORS = {
+  purple: '#7C3AED',
+  indigo: '#4F46E5',
+  blue: '#2563EB',
+  emerald: '#10B981',
+  rose: '#F43F5E',
+  orange: '#F97316'
+};
+
 // 1. Status Distribution Chart (Doughnut)
 export const StatusDistributionChart = ({ statusData }) => {
+  const { theme, accent } = useTheme();
+  const accentColor = ACCENT_COLORS[accent] || '#7C3AED';
+  const textColor = theme === 'dark' ? '#94A3B8' : '#475569';
+  const gridBorderColor = theme === 'dark' ? '#1E293B' : '#E2E8F0';
+
   const labels = Object.keys(statusData);
   const values = Object.values(statusData);
 
@@ -33,13 +48,13 @@ export const StatusDistributionChart = ({ statusData }) => {
         data: values,
         backgroundColor: [
           '#F59E0B', // Pending (Amber)
-          '#6366F1', // Completed (Indigo)
-          '#10B981'  // Approved (Emerald)
+          '#00D4FF', // Completed (Cyan)
+          accentColor // Approved (Accent)
         ],
         borderColor: [
-          '#1E293B',
-          '#1E293B',
-          '#1E293B'
+          gridBorderColor,
+          gridBorderColor,
+          gridBorderColor
         ],
         borderWidth: 2,
         hoverOffset: 6
@@ -56,7 +71,7 @@ export const StatusDistributionChart = ({ statusData }) => {
         labels: {
           boxWidth: 12,
           padding: 15,
-          color: '#94A3B8',
+          color: textColor,
           font: {
             family: 'Plus Jakarta Sans',
             weight: '500',
@@ -85,14 +100,18 @@ export const StatusDistributionChart = ({ statusData }) => {
 
 // 2. Monthly Trends Chart (Double Bar)
 export const MonthlyTrendsChart = ({ trends }) => {
+  const { theme, accent } = useTheme();
+  const accentColor = ACCENT_COLORS[accent] || '#7C3AED';
+  const textColor = theme === 'dark' ? '#94A3B8' : '#475569';
+  const gridColor = theme === 'dark' ? '#334155' : '#E2E8F0';
+
   const months = trends.map((item) => {
-    // Format YYYY-MM to readable month like 'May 2026'
     if (!item.month) return '';
     const [year, month] = item.month.split('-');
     const date = new Date(year, parseInt(month) - 1, 1);
     return date.toLocaleString('default', { month: 'short', year: 'numeric' });
   });
-  
+
   const completedValues = trends.map((item) => item.completed || 0);
   const approvedValues = trends.map((item) => item.approved || 0);
 
@@ -102,13 +121,13 @@ export const MonthlyTrendsChart = ({ trends }) => {
       {
         label: 'Completed Tasks',
         data: completedValues,
-        backgroundColor: '#6366F1', // Indigo
+        backgroundColor: '#00D4FF', // Cyan
         borderRadius: 4
       },
       {
         label: 'Approved Sign-offs',
         data: approvedValues,
-        backgroundColor: '#10B981', // Emerald
+        backgroundColor: accentColor, // Accent
         borderRadius: 4
       }
     ]
@@ -123,7 +142,7 @@ export const MonthlyTrendsChart = ({ trends }) => {
         labels: {
           boxWidth: 12,
           padding: 15,
-          color: '#94A3B8',
+          color: textColor,
           font: {
             family: 'Plus Jakarta Sans',
             weight: '500',
@@ -143,7 +162,7 @@ export const MonthlyTrendsChart = ({ trends }) => {
           display: false
         },
         ticks: {
-          color: '#94A3B8',
+          color: textColor,
           font: {
             family: 'Plus Jakarta Sans',
             size: 10
@@ -152,14 +171,14 @@ export const MonthlyTrendsChart = ({ trends }) => {
       },
       y: {
         grid: {
-          color: '#334155'
+          color: gridColor
         },
         border: {
           dash: [4, 4]
         },
         ticks: {
           precision: 0,
-          color: '#94A3B8',
+          color: textColor,
           font: {
             family: 'Plus Jakarta Sans',
             size: 10

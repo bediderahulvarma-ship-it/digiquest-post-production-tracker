@@ -1,0 +1,8 @@
+/* 
+  Unused default stylesheet. 
+  Our custom styling is loaded module-wise from the src/styles/ folder:
+  - src/styles/Variables.css
+  - src/styles/App.css
+  - src/styles/Dashboard.css
+  - src/styles/ProjectDetails.css
+*/

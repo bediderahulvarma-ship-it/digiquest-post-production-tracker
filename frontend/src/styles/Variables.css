@@ -1,0 +1,108 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@700&display=swap');
+
+:root {
+  /* New Cinematic Color System Tokens */
+  --bg-void: #07080F;              /* Page background */
+  --bg-glass: rgba(255, 255, 255, 0.04); /* Card backgrounds */
+  --border-glass: rgba(255, 255, 255, 0.10); /* Card borders */
+  --cyan-glow: #00D4FF;            /* Pending status, accents */
+  --violet-glow: #7C3AED;          /* Primary buttons, sidebar active */
+  --green-glow: #10F5A0;           /* Approved status, progress */
+  --amber-glow: #FBBF24;           /* Pending delivery accent */
+  --pink-glow: #F472B6;            /* Warnings, sign-off */
+  --text-primary: #F0F4FF;         /* Main text */
+  --text-muted: rgba(240, 244, 255, 0.45); /* Secondary text */
+
+  /* Legacy Mapping/Theme overrides for app-wide compatibility */
+  --background: var(--bg-void);
+  --surface: var(--bg-glass);
+  --surface-hover: rgba(255, 255, 255, 0.08);
+  --sidebar-bg: rgba(7, 8, 15, 0.85);
+  
+  --primary: var(--violet-glow);
+  --primary-hover: #6D28D9;
+  --primary-light: rgba(124, 58, 237, 0.1);
+  --primary-glow: rgba(124, 58, 237, 0.25);
+  
+  --cyan-accent: var(--cyan-glow);
+  --emerald-accent: var(--green-glow);
+  --amber-accent: var(--amber-glow);
+  
+  --text-secondary: var(--text-muted);
+  
+  --border-color: var(--border-glass);
+  --border-hover: rgba(255, 255, 255, 0.15);
+  --border-focus: var(--violet-glow);
+  
+  --pending-bg: rgba(251, 191, 36, 0.06);
+  --pending-color: var(--amber-glow);
+  --pending-glow: rgba(251, 191, 36, 0.15);
+  
+  --completed-bg: rgba(0, 212, 255, 0.08);
+  --completed-color: var(--cyan-glow);
+  --completed-glow: rgba(0, 212, 255, 0.2);
+  
+  --approved-bg: rgba(16, 245, 160, 0.06);
+  --approved-color: var(--green-glow);
+  --approved-glow: rgba(16, 245, 160, 0.2);
+
+  --danger-bg: rgba(244, 114, 182, 0.06);
+  --danger-color: var(--pink-glow);
+  
+  /* Switch Toggles */
+  --toggle-active-bg: var(--violet-glow);
+  --toggle-inactive-bg: rgba(255, 255, 255, 0.05);
+  
+  /* Typography */
+  --font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  
+  /* Spacings */
+  --sidebar-width: 240px;
+  --header-height: 64px;
+  
+  /* Borders and Radius */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  
+  /* Soft Shadows */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 12px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -1px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 16px 32px -4px rgba(0, 0, 0, 0.6), 0 4px 16px -2px rgba(0, 0, 0, 0.4);
+  
+  /* Micro-interactions & Animations */
+  --transition-fast: 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-normal: 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-slow: 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-family);
+  background-color: var(--background);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--background);
+}
+::-webkit-scrollbar-thumb {
+  background: #1E293B;
+  border-radius: var(--radius-sm);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}

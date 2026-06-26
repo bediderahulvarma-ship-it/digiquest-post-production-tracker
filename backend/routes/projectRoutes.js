@@ -13,9 +13,20 @@ const path = require('path');
 const fs = require('fs');
 
 // Configure multer storage
+const getUploadDir = () => {
+  const persistentDir = path.join(__dirname, '../persistent-data');
+  const targetDir = fs.existsSync(persistentDir)
+    ? path.join(persistentDir, 'uploads')
+    : path.join(__dirname, '../uploads');
+  if (!fs.existsSync(targetDir)) {
+    fs.mkdirSync(targetDir, { recursive: true });
+  }
+  return targetDir;
+};
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, path.join(__dirname, '../uploads'));
+    cb(null, getUploadDir());
   },
   filename: (req, file, cb) => {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);

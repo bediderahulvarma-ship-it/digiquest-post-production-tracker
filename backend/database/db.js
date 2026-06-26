@@ -1,9 +1,16 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const bcrypt = require('bcryptjs');
+const fs = require('fs');
 
 // Resolve database path
-const dbPath = path.resolve(__dirname, 'database.sqlite');
+const persistentDir = path.resolve(__dirname, '../persistent-data');
+let dbPath;
+if (fs.existsSync(persistentDir)) {
+  dbPath = path.join(persistentDir, 'database.sqlite');
+} else {
+  dbPath = path.resolve(__dirname, 'database.sqlite');
+}
 console.log('Connecting to SQLite database at:', dbPath);
 
 // Create or connect to database

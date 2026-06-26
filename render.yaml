@@ -4,6 +4,10 @@ services:
     env: node
     buildCommand: npm install
     startCommand: node server.js
+    disk:
+      name: persistent-data
+      mountPath: /opt/render/project/src/backend/persistent-data
+      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production

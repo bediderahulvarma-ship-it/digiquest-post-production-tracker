@@ -711,7 +711,11 @@ const projectController = {
         return res.status(404).json({ error: 'Deliverable not found.' });
       }
 
-      const fullPath = path.join(__dirname, '../uploads', deliverable.filePath);
+      const persistentDir = path.join(__dirname, '../persistent-data');
+      const uploadsDir = fs.existsSync(persistentDir)
+        ? path.join(persistentDir, 'uploads')
+        : path.join(__dirname, '../uploads');
+      const fullPath = path.join(uploadsDir, deliverable.filePath);
       if (!fs.existsSync(fullPath)) {
         return res.status(404).json({ error: 'Physical deliverable file not found on disk.' });
       }
@@ -773,7 +777,10 @@ const projectController = {
       archive.pipe(res);
 
       // Append files
-      const uploadsDir = path.join(__dirname, '../uploads');
+      const persistentDir = path.join(__dirname, '../persistent-data');
+      const uploadsDir = fs.existsSync(persistentDir)
+        ? path.join(persistentDir, 'uploads')
+        : path.join(__dirname, '../uploads');
       for (const item of latestDeliverables) {
         const fileLoc = path.join(uploadsDir, item.filePath);
         if (fs.existsSync(fileLoc)) {

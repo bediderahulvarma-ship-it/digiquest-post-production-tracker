@@ -141,7 +141,7 @@ const ProjectDetails = () => {
     } finally {
       if (showLoader) setLoading(false);
     }
-  }, [projectId, userRole, clientName, currentUser, isClient]);
+  }, [projectId, clientName, currentUser, isClient]);
 
   const loadUsersList = useCallback(async () => {
     try {

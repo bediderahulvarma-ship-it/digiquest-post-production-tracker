@@ -87,7 +87,7 @@ const SkeletonCard = () => (
 
 const AdminPortal = () => {
   const navigate = useNavigate();
-  const [userRole, setUserRole] = useState(localStorage.getItem('role') || 'admin');
+  const userRole = localStorage.getItem('role') || 'admin';
   const [adminsList, setAdminsList] = useState([]);
   const [teamList, setTeamList] = useState([]);
 

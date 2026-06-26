@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
-import { Users, Plus, Trash2, Shield, User, Briefcase, Mail, AlertCircle, RefreshCw } from 'lucide-react';
+import { Users, Plus, Trash2, AlertCircle, RefreshCw } from 'lucide-react';
 
 const UserManagement = () => {
   const [users, setUsers] = useState([]);

@@ -29,7 +29,10 @@ const workflowRoutes = require('./routes/workflowRoutes');
 
 // Create uploads folder if not exists
 const fs = require('fs');
-const uploadsDir = path.join(__dirname, 'uploads');
+const persistentDir = path.join(__dirname, 'persistent-data');
+const uploadsDir = fs.existsSync(persistentDir)
+  ? path.join(persistentDir, 'uploads')
+  : path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }

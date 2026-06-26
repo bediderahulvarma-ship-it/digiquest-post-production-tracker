@@ -33,12 +33,12 @@ const Comment = {
 
   // Create a new comment
   create: (commentData) => {
-    const { projectId, author, role, content, parentId, category, isRevisionRequest } = commentData;
+    const { projectId, author, role, content, parentId, category, isRevisionRequest, attachmentName, attachmentPath } = commentData;
     return new Promise((resolve, reject) => {
       db.run(
-        `INSERT INTO comments (projectId, author, role, content, parentId, category, isRevisionRequest, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
-        [projectId, author, role, content, parentId || null, category || null, isRevisionRequest || 0],
+        `INSERT INTO comments (projectId, author, role, content, parentId, category, isRevisionRequest, attachmentName, attachmentPath, isRead, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now', 'localtime'))`,
+        [projectId, author, role, content, parentId || null, category || null, isRevisionRequest || 0, attachmentName || null, attachmentPath || null],
         function(err) {
           if (err) {
             reject(err);
@@ -52,8 +52,30 @@ const Comment = {
               parentId: parentId || null,
               category: category || null,
               isRevisionRequest: isRevisionRequest || 0,
+              attachmentName: attachmentName || null,
+              attachmentPath: attachmentPath || null,
+              isRead: 0,
               timestamp: new Date().toISOString()
             });
+          }
+        }
+      );
+    });
+  },
+
+  // Mark all comments of the other role in project as read
+  markAllReadByProject: (projectId, role) => {
+    const targetRole = role === 'client' ? 'admin' : 'client';
+    return new Promise((resolve, reject) => {
+      db.run(
+        `UPDATE comments SET isRead = 1 
+         WHERE projectId = ? AND role = ? AND isRead = 0`,
+        [projectId, targetRole],
+        (err) => {
+          if (err) {
+            reject(err);
+          } else {
+            resolve();
           }
         }
       );

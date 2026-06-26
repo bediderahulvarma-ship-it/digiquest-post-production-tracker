@@ -179,6 +179,9 @@ db.serialize(() => {
       parentId INTEGER,
       category TEXT,
       isRevisionRequest INTEGER DEFAULT 0,
+      attachmentName TEXT,
+      attachmentPath TEXT,
+      isRead INTEGER DEFAULT 0,
       timestamp TEXT DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (projectId) REFERENCES projects(id) ON DELETE CASCADE
     )
@@ -188,6 +191,9 @@ db.serialize(() => {
   db.run("ALTER TABLE comments ADD COLUMN parentId INTEGER", (err) => {});
   db.run("ALTER TABLE comments ADD COLUMN category TEXT", (err) => {});
   db.run("ALTER TABLE comments ADD COLUMN isRevisionRequest INTEGER DEFAULT 0", (err) => {});
+  db.run("ALTER TABLE comments ADD COLUMN attachmentName TEXT", (err) => {});
+  db.run("ALTER TABLE comments ADD COLUMN attachmentPath TEXT", (err) => {});
+  db.run("ALTER TABLE comments ADD COLUMN isRead INTEGER DEFAULT 0", (err) => {});
 
   // 5. Create notifications table
   db.run(`
